@@ -1,0 +1,48 @@
+{
+  "id": "00000000-0000-0000-0000-000000000039",
+  "ok": true,
+  "result": {
+    "bots": [
+      {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "name": "fake-name-12",
+        "agent": "fake-agent-1",
+        "paused": false,
+        "linked": [],
+        "specialty": "fake-specialty-1",
+        "chats": {
+          "count": 1,
+          "home": true
+        }
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000002",
+        "name": "fake-name-13",
+        "agent": "fake-agent-2",
+        "paused": false,
+        "linked": [],
+        "specialty": "fake-specialty-2",
+        "chats": {
+          "count": 2,
+          "home": true
+        }
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000003",
+        "name": "fake-name-14",
+        "agent": "fake-agent-3",
+        "paused": false,
+        "linked": [],
+        "specialty": "fake-specialty-3",
+        "chats": {
+          "count": 1,
+          "home": true
+        }
+      }
+    ],
+    "unreachable": []
+  },
+  "_meta": {
+    "runtimeId": "00000000-0000-0000-0000-000000000005"
+  }
+}

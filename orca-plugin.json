@@ -1,0 +1,110 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "id": "seashanty",
+  "name": "Sea Shanty",
+  "version": "0.1.0",
+  "description": "One calls, the crew pulls together. A map for agent workflow orchestration in Orca: which bot works in which project, which Claude Code and Codex sessions it has there, and which ones need you. With a timeline of who worked when. Full page, sidebar panel and status bar; no network use.",
+  "author": {
+    "name": "403NvForbidden"
+  },
+  "repository": "https://github.com/403NvForbidden/seashanty",
+  "license": "MIT",
+  "icon": "images/icon.png",
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "Sea Shanty. One calls, the crew pulls together. Four sea animals, the bots, with lines to three submarines, the projects, and to their agent sessions."
+  },
+  "screenshots": [
+    {
+      "path": "images/one-bot.png",
+      "alt": "One bot in the middle, with lines to its four projects and from there to its sessions. A list of all bots is on the left.",
+      "caption": "One bot: its projects and sessions"
+    },
+    {
+      "path": "images/timeline.png",
+      "alt": "A day from nine to now. A line for each bot in each project, thick where it worked. On top what waited for you, at the right the sessions and their hours.",
+      "caption": "The timeline: who worked when, and what waited for you"
+    },
+    {
+      "path": "images/all-bots.png",
+      "alt": "Four bots on the left and five projects on the right, joined by lines. Two projects have lines from several bots.",
+      "caption": "All bots: which projects they share"
+    },
+    {
+      "path": "images/sidebar.png",
+      "alt": "A session on the left, and in the sidebar the path from its bot to the project to this session. Other sessions are dots.",
+      "caption": "The sidebar shows where this session belongs"
+    },
+    {
+      "path": "images/menu-and-private.png",
+      "alt": "The menu of a session, with the bots it can be given to, and Pin and Hide for its project. One project has a lock and shows only its name and two sessions.",
+      "caption": "Right-click to correct the picture; a private project shows only a total"
+    },
+    {
+      "path": "images/themes.png",
+      "alt": "The same bot, projects and sessions drawn in six themes: Sea, Console, Folders, Shelves, Workshop and File boxes.",
+      "caption": "Six themes"
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.318"
+  },
+  "main": "src/worker.ts",
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "open",
+        "title": "Sea Shanty: open the full page"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "overview",
+        "text": "Sea Shanty",
+        "icon": "layers",
+        "tooltip": "Sea Shanty: which bot works in which project",
+        "command": "open"
+      }
+    ],
+    "panels": [
+      {
+        "id": "panel",
+        "title": "Sea Shanty",
+        "icon": "layers",
+        "entry": "src/panel.ts"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "page",
+        "title": "Sea Shanty",
+        "extensions": [
+          ".seashanty"
+        ],
+        "entry": "src/page.ts",
+        "frame": "isolated"
+      }
+    ]
+  }
+}

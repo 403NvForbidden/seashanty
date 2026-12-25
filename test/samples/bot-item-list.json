@@ -1,0 +1,163 @@
+{
+  "id": "00000000-0000-0000-0000-00000000003e",
+  "ok": true,
+  "result": {
+    "botId": "00000000-0000-0000-0000-000000000001",
+    "botName": "fake-botName-1",
+    "items": [
+      {
+        "uid": "00000000-0000-0000-0000-00000000003a",
+        "number": 1,
+        "owner": {
+          "botId": "00000000-0000-0000-0000-000000000001",
+          "name": "fake-name-15"
+        },
+        "assignee": {
+          "kind": "bot",
+          "botId": "00000000-0000-0000-0000-000000000001",
+          "name": "fake-name-16"
+        },
+        "title": "fake-title-13",
+        "description": "fake-description-1",
+        "doneMeans": "fake-doneMeans-1",
+        "status": "needs_you",
+        "chat": {
+          "id": "00000000-0000-0000-0000-000000000008",
+          "kind": "home",
+          "title": "fake-title-14"
+        },
+        "madeBy": null,
+        "question": {
+          "eventId": "fake-eventId-1",
+          "text": "fake-text-4",
+          "gist": "fake-gist-1",
+          "decisions": [
+            {
+              "question": "fake-question-1",
+              "replies": [
+                {
+                  "label": "fake-label-1",
+                  "recommended": false
+                },
+                {
+                  "label": "fake-label-2",
+                  "detail": "fake-detail-1",
+                  "recommended": false
+                }
+              ]
+            }
+          ]
+        },
+        "closeNote": null,
+        "wait": null,
+        "links": [],
+        "version": 1,
+        "lastEventId": "fake-lastEventId-1",
+        "othersLastEventId": "fake-othersLastEventId-1",
+        "snoozedUntil": null,
+        "lastActivityAt": 1768050300000,
+        "createdAt": 1768050000000,
+        "updatedAt": 1768050300000,
+        "closedAt": null
+      },
+      {
+        "uid": "00000000-0000-0000-0000-00000000003d",
+        "number": 2,
+        "owner": {
+          "botId": "00000000-0000-0000-0000-000000000001",
+          "name": "fake-name-18"
+        },
+        "assignee": {
+          "kind": "bot",
+          "botId": "00000000-0000-0000-0000-000000000001",
+          "name": "fake-name-19"
+        },
+        "title": "fake-title-15",
+        "description": "fake-description-2",
+        "doneMeans": "fake-doneMeans-2",
+        "status": "needs_you",
+        "chat": {
+          "id": "00000000-0000-0000-0000-000000000008",
+          "kind": "home",
+          "title": "fake-title-16"
+        },
+        "madeBy": null,
+        "question": {
+          "eventId": "fake-eventId-2",
+          "text": "fake-text-5",
+          "gist": "fake-gist-2",
+          "decisions": [
+            {
+              "question": "fake-question-2",
+              "replies": [
+                {
+                  "label": "fake-label-3",
+                  "recommended": false
+                },
+                {
+                  "label": "fake-label-4",
+                  "detail": "fake-detail-2",
+                  "recommended": false
+                }
+              ]
+            },
+            {
+              "question": "fake-question-3",
+              "replies": [
+                {
+                  "label": "fake-label-5",
+                  "recommended": false
+                },
+                {
+                  "label": "fake-label-6",
+                  "detail": "fake-detail-3",
+                  "recommended": false
+                },
+                {
+                  "label": "fake-label-7",
+                  "recommended": false
+                }
+              ]
+            }
+          ]
+        },
+        "closeNote": null,
+        "wait": null,
+        "links": [
+          {
+            "kind": "automation",
+            "ref": "00000000-0000-0000-0000-00000000003b",
+            "name": null,
+            "active": false
+          },
+          {
+            "kind": "automation",
+            "ref": "00000000-0000-0000-0000-00000000003c",
+            "name": "fake-name-17",
+            "active": true,
+            "wakesAt": 1768050600000
+          }
+        ],
+        "version": 2,
+        "lastEventId": "fake-lastEventId-2",
+        "othersLastEventId": "fake-othersLastEventId-2",
+        "snoozedUntil": null,
+        "lastActivityAt": 1768051200000,
+        "createdAt": 1768050900000,
+        "updatedAt": 1768051200000,
+        "closedAt": null
+      }
+    ],
+    "counts": {
+      "done": 4,
+      "needs_you": 3,
+      "planned": 2,
+      "waiting": 1,
+      "in_progress": 1
+    },
+    "nextCursor": "fake-nextCursor-1"
+  },
+  "_meta": {
+    "runtimeId": "00000000-0000-0000-0000-000000000005"
+  }
+}
