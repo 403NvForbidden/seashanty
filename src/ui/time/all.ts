@@ -3,7 +3,7 @@
 import { esc, LOCK, LOOSE } from '../parts.ts'
 import { words } from '../words.ts'
 import { MINUTE } from './scope.ts'
-import { axisOf, below, besideNow, CARD, card, cards, chip, ground, hush, key, liveOf, runner, thread, waitLine, wordy, type Paint } from './pieces.ts'
+import { axisOf, below, besideNow, CARD, card, cards, CHIP, chip, ground, hush, key, liveOf, runner, thread, waitLine, wordy, type Paint } from './pieces.ts'
 import { avatar, base, boxOf, colour, CV, heightOf, middleOf, rope, secretBox, talk, widthOf } from './sheet.ts'
 import { chatsOf, inView, rowsOf, strands, workOf, type Row, type Work } from './shown.ts'
 
@@ -75,9 +75,13 @@ export function drawAll(paint: Paint): void {
     const sum = work ? words.time.len(work) : words.time.none
     const box = boxes[i]!
     const high = heightOf(box)
-    // Side by side they reach up to where the words are on a narrow page.
-    const isHigh = row.lines.map((line) => isNarrow && strands(line.sessions).length > 1)
-    const tall = row.lines.map((line, j) => Math.max(isHigh[j] ? pitch + 14 : pitch, isNarrow ? 0 : chipsOf(row, line).length * 38 + 4))
+    // Side by side they reach up to where the words are on a narrow page, and four of them into the line above on a wide one.
+    const isHigh = row.lines.map((line) => strands(line.sessions).length > (isNarrow ? 1 : 3))
+    const high4 = isNarrow ? 0 : 8
+    const tall = row.lines.map((line, j) => {
+      const forChips = isNarrow ? 0 : chipsOf(row, line).length * (CHIP + 4) + 4
+      return isHigh[j] ? Math.max(pitch + 14, isNarrow ? 0 : 66, forChips + 2 * high4) : Math.max(pitch, forChips)
+    })
     const used = tall.reduce((all, one) => all + one, 0)
     const need = isNarrow ? high + 8 + used : Math.max(high + 4, used)
     const middle = y + need / 2
@@ -95,7 +99,7 @@ export function drawAll(paint: Paint): void {
     }
     let at = isNarrow ? y + high + 8 : middle - used / 2
     row.lines.forEach((line, j) => {
-      const ly = at + tall[j]! / 2 + (isNarrow ? (isHigh[j] ? 10 : 6) : 0)
+      const ly = at + tall[j]! / 2 + (isNarrow ? (isHigh[j] ? 10 : 6) : isHigh[j] ? high4 : 0)
       at += tall[j]!
       const mine = seen(line.sessions)
       const count = mine.length
@@ -115,7 +119,7 @@ export function drawAll(paint: Paint): void {
         sheet.free(W - right - wide, ly - (isHigh[j] ? 40 : 26), wide, 18)
       }
       else sheet.add(`<div class="sum"><b>${worked}</b>${count ? `<i class="m">${words.time.sessionsAtOnce(count, many.length)}</i>` : ''}</div>`, { right: 0, y: ly - (count ? 19 : 10), w: SUM })
-      sheet.add(`<button class="hit" data-tl="bot:${line.botId ?? ''}" data-key="l-${project}-${esc(line.bot)}" aria-label="${say}"></button>`, { x: x0, y: ly - 20, w: axis.x1 - x0, h: 40 }, { axis, sessions: mine, unknown: shown.unknown })
+      sheet.add(`<button class="hit" data-tl="bot:${esc(line.botId ?? '')}" data-menu="bot:${esc(line.bot)}" data-key="l-${project}-${esc(line.bot)}" aria-label="${say}"></button>`, { x: x0, y: ly - 20, w: axis.x1 - x0, h: 40 }, { axis, sessions: mine, unknown: shown.unknown })
       const chips = chipsOf(row, line)
       if (chips.length && !isNarrow) ends.push({ y: ly, bot: line.bot, chips })
     })
@@ -148,7 +152,7 @@ export function drawAll(paint: Paint): void {
       sheet.lines.push(`<g class="x" data-b="${esc(line.bot)}" style="${colour(ctx, line.bot)}">${from}${base(axis, isNarrow ? x0 : faceX + 30, end, ly, shown.unknown)}${thread(line.sessions, axis, ly, 9, false)}</g>`)
       face(paint, line.bot, line.botId, 20, isNarrow ? 3 : faceX + 7, ly, words.time.withYou)
       if (!isNarrow) sheet.add(`<span class="m" style="text-align:right">${words.time.len(line.work)}</span>`, { right: 0, y: ly - 9, w: 104 })
-      sheet.add(`<button class="hit" data-tl="bot:${line.botId ?? ''}" data-key="t-${esc(line.bot)}" aria-label="${esc(words.time.withYouOf(line.bot, words.time.len(line.work)))}"></button>`, { x: x0, y: ly - 10, w: axis.x1 - x0, h: 20 }, { axis, sessions: line.sessions, unknown: shown.unknown })
+      sheet.add(`<button class="hit" data-tl="bot:${esc(line.botId ?? '')}" data-menu="bot:${esc(line.bot)}" data-key="t-${esc(line.bot)}" aria-label="${esc(words.time.withYouOf(line.bot, words.time.len(line.work)))}"></button>`, { x: x0, y: ly - 10, w: axis.x1 - x0, h: 20 }, { axis, sessions: line.sessions, unknown: shown.unknown })
     })
     y = hush(paint, axis, chats, { y: first + Math.max(1, talks.length) * step + 2, right: cx + BW / 2 - 6, x0 }) + 4
   }
@@ -161,8 +165,8 @@ export function drawAll(paint: Paint): void {
     const x = axis.X(shown.day.now)
     for (const { y: ly, bot, chips } of ends) {
       chips.forEach((one, i) => {
-        const cy = ly + (i - (chips.length - 1) / 2) * 36
-        if (share) sheet.add(chip(paint, one), { x: x + 26, y: cy - 16, w: 170 })
+        const cy = ly + (i - (chips.length - 1) / 2) * (CHIP + 4)
+        if (share) sheet.add(chip(paint, one), { x: x + 26, y: cy - CHIP / 2, w: 170 })
         if (share) sheet.lines.push(`<path style="${colour(ctx, bot)}" class="bus" stroke-width="2.5" d="M${x} ${ly}C${x + 14} ${ly} ${x + 10} ${cy} ${x + 26} ${cy}"/>`)
       })
       if (chips.some(({ kind }) => kind === 'run' || kind === 'fresh')) sheet.lines.push(runner(paint, x, ly))
@@ -173,7 +177,7 @@ export function drawAll(paint: Paint): void {
   const worked = new Set(rows.flatMap((row) => row.lines.filter((line) => line.work >= MINUTE).map((line) => line.bot)))
   const lazy = RAW.bots.filter(({ name }) => !worked.has(name) && !secret(name)).map(({ name }) => name)
   const quiet = [...RAW.projects.filter((project) => !project.private && !rows.some((row) => row.project === project.name) && !brief.some((one) => one.project === project.name)).map(({ name }) => name), ...brief.map(({ project }) => words.time.justUnder(project))]
-  const say = `${lazy.map((bot) => `<span class="pic">${avatar(ctx, bot, 28)}</span>`).join('')}<b>${lazy.length ? words.time.idle(lazy.length) : words.time.idleNone}</b>${quiet.length ? `<span class="m">${esc(words.time.quiet(quiet.join(words.and)))}</span>` : ''}`
+  const say = `${lazy.map((bot) => `<span class="pic">${avatar(ctx, bot, 28)}</span>`).join('')}${lazy.length ? `<b>${words.time.idle(lazy.length)}</b>` : RAW.bots.length ? `<b>${words.time.idleNone}</b>` : ''}${quiet.length ? `<span class="m">${esc(words.time.quiet(quiet.join(words.and)))}</span>` : ''}`
   const fold = lazy.length || quiet.length ? (idle.length || openIdle ? `<button class="fold" data-old="tl|idle" data-key="old-tl|idle" aria-expanded="${openIdle}">${say}${CV}</button>` : `<div class="fold">${say}</div>`) : ''
   sheet.end(bottom + 6, `${isNarrow ? below(paint, list.map((burst) => card(shown, burst, true)), live) : ''}<div class="tl-foot">${fold}${secrets(paint)}</div>${key(paint, seen(shown.all), { thick: THICK, strands: true, cuts: axis.cuts.length > 0 })}`)
 }
@@ -185,7 +189,7 @@ export function face({ sheet, ctx, shown }: Paint, bot: string, id: string | nul
   const picture = avatar(ctx, bot, size)
   const say = esc(words.look(bot))
   const dot = !shown.isSecret(bot) && ctx.isUnread(id) && size > 24 ? `<i class="tl-dot" title="${words.time.unreadDot}"></i>` : ''
-  sheet.add(`<button class="pic" data-tl="bot:${id ?? ''}" data-bot="${esc(bot)}" data-key="f-${esc(of)}-${esc(bot)}" title="${say}" aria-label="${say}" tabindex="-1">${picture}${dot}</button>`, { x, y: y - size / 2 })
+  sheet.add(`<button class="pic" data-tl="bot:${esc(id ?? '')}" data-bot="${esc(bot)}" data-key="f-${esc(of)}-${esc(bot)}" title="${say}" aria-label="${say}" tabindex="-1">${picture}${dot}</button>`, { x, y: y - size / 2 })
 }
 
 /** The page of a bot that is only for private projects. */

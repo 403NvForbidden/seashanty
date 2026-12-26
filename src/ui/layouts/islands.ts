@@ -7,7 +7,7 @@ import { words } from '../words.ts'
 // Islands stand in rows by group, with water between the rows and between the islands. Lines only run through the water, so they never cross words or shapes; with 15 bots and 20 projects the page scrolls.
 // All shapes come from ctx.theme, all colours from the theme's variables.
 const f=n=>(+n).toFixed(1), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), GAP=32;
-const COL={stop:'--stop',fresh:'--run',run:'--run',watch:'--watch',unknown:'--muted',done:'--muted'}, KINDS=['stop','fresh','run','watch'];
+const COL={stop:'--stop',fresh:'--run',run:'--run',watch:'--watch',fail:'--ink',unknown:'--muted',done:'--muted'}, KINDS=['stop','fresh','fail','run','watch'];
 const CSS_=`
 .iv{position:relative;overflow:auto hidden}.iv-m{position:relative;margin:0 auto}
 .iv-m>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
@@ -93,7 +93,7 @@ function draw(root,ctx,enter){
   const fk=(I,w)=>`isles-${w}|${I.id}`,foldL=(I,w,a)=>a.length&&h.isOpen(fk(I,w))?`<div class="iv-ls iv-old">${a.map(x=>ses(x,I,true)).join('')}</div>`:'';
   const foldB=(I,w,a)=>{const on=h.isOpen(fk(I,w));return a.length?`<button class="iv-f iv-t" data-old="${esc(fk(I,w))}" data-p="${esc(I.id)}" data-key="if-${w}-${esc(I.id)}" aria-expanded="${on}" aria-label="${esc(I.id)} ${words.folded(words.state[w],a.length)}${words.comma}${on?words.fold:words.unfold}">${words.folded(words.state[w],a.length)}<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="${on?'M2 6.5L5 3.5L8 6.5':'M2 3.5L5 6.5L8 3.5'}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>`:''};
   const face=(b,d)=>`<span class="iv-face" style="width:${d}px;height:${d}px">${T.avatar(b,{size:d})}</span>`;
-  const person=(b,c,need,me)=>`<${me?'div':'button'} class="iv-a iv-bot iv-d ${c}" ${me?'data-me="1"':`data-b="${esc(b)}" data-bot="${esc(b)}" data-key="ia-${esc(b)}"`}><span class="iv-face"></span><b>${esc(b)}</b>${need?`<i>${words.waiting(need)}</i>`:''}</${me?'div':'button'}>`;
+  const person=(b,c,need,me)=>`<${me?'div':'button'} class="iv-a iv-bot iv-d ${c}${me&&RAW.owner.stopped?' stop':''}" ${me?'data-me="1"':`data-b="${esc(b)}" data-bot="${esc(b)}" data-key="ia-${esc(b)}"`}><span class="iv-face"></span><b>${esc(b)}</b>${me&&RAW.owner.stopped?`<i style="color:var(--stop)">${words.stopped(RAW.owner.stopped)}</i>`:''}${need?`<i>${words.waiting(need)}</i>`:''}</${me?'div':'button'}>`;
   m.innerHTML='<svg aria-hidden="true"></svg>'+isl.map((I,i)=>{
     if(I.idle)return (boss&&!boss.home?person(RAW.owner.name,'boss',RAW.owner.needs_you_total,1):'')+I.idle.map(b=>person(b.name,'calm',b.need)).join('')+`<div class="iv-a iv-t iv-cap" data-i="${i}">${words.idleHere(I.idle.length)}</div>`;
     const p=I.p,ws=words.workspaces(p.workspaces),all=words.sessions(I.n),meta=p.private?all:I.shared?`<strong>${words.botCount(I.E.length)}</strong>${words.comma}${ws}<br>${all}`:ws+words.comma+all;
@@ -103,7 +103,7 @@ function draw(root,ctx,enter){
   const $=(s,r=m)=>r.querySelector(s),q=v=>CSS.escape(v),botEl=b=>$(`.iv-bot[data-b="${q(b)}"]`),meEl=$('[data-me]');
   const wall=el=>[el.offsetWidth,el.offsetHeight],nameW=new Map([...m.querySelectorAll('.iv-bot')].map(e=>[e,[...wall(e)]]));
   const probe=document.createElement('div');probe.style.cssText='position:absolute;visibility:hidden';m.append(probe);
-  isl.forEach((I,i)=>{if(I.idle)return void(I.cap=$(`.iv-cap[data-i="${i}"]`));I.lab=$(`.iv-lab[data-i="${i}"]`);I.box=$(`.iv-box[data-i="${i}"]`);[I.lw,I.lh]=wall(I.lab);I.ext=[...I.lab.querySelectorAll('.iv-old')].reduce((t,e)=>t+e.offsetHeight,0);probe.innerHTML=I.p.private?h.lock:T.box(I.p,{w:120,live:0,name:false});const o=probe.firstElementChild;I.asp=o.clientHeight/o.clientWidth;I.pinEl=I.pins.map(b=>$(`.iv-pin[data-b="${q(b.name)}"][data-p="${q(I.id)}"]`));I.pinW=I.pinEl.map(e=>e.offsetWidth)});probe.remove();
+  isl.forEach((I,i)=>{if(I.idle){I.cap=$(`.iv-cap[data-i="${i}"]`);I.capW=I.cap.offsetWidth;return}I.lab=$(`.iv-lab[data-i="${i}"]`);I.box=$(`.iv-box[data-i="${i}"]`);[I.lw,I.lh]=wall(I.lab);I.ext=[...I.lab.querySelectorAll('.iv-old')].reduce((t,e)=>t+e.offsetHeight,0);probe.innerHTML=I.p.private?h.lock:T.box(I.p,{w:120,live:0,name:false});const o=probe.firstElementChild;I.asp=o.clientHeight/o.clientWidth;I.pinEl=I.pins.map(b=>$(`.iv-pin[data-b="${q(b.name)}"][data-p="${q(I.id)}"]`));I.pinW=I.pinEl.map(e=>e.offsetWidth)});probe.remove();
   const hiA=Math.max(.2,...isl.filter(I=>I.shared).map(I=>I.asp)),loA=Math.max(.2,...isl.filter(I=>I.p&&!I.shared).map(I=>I.asp));
   const page=root.closest('.page'),bot0=page?Math.max(320,innerHeight-Math.max(0,document.documentElement.scrollHeight-page.offsetHeight-page.offsetTop)-root.getBoundingClientRect().top-scrollY-(page.querySelector('.foot')?.offsetHeight||0)-20):600;
   const kh=key.offsetHeight,room=Math.max(bot0,root.clientHeight)-kh;
@@ -112,7 +112,7 @@ function draw(root,ctx,enter){
   // The size of each island at a given scale: bots on the left and right, container and words in the middle
   let shut=true; // Scale and row gaps are for the folded state: unfolding "done" only makes an island longer, and changes no other
   const size=s=>isl.map(I=>{
-    if(I.idle){const N=I.idle.length+(boss&&!boss.home?1:0),d=Math.round(62*clamp(s,.8,1.1)),els=[...(boss&&!boss.home?[meEl]:[]),...I.idle.map(b=>botEl(b.name))],step=Math.max(...els.map(e=>nameW.get(e)[0]),d)+16,cols=Math.max(1,Math.min(N<=5?N:Math.ceil(N/2),Math.floor(rw/step))),rows=Math.ceil(N/cols),ph=d+46;return{I,d,els,step,cols,rows,ph,l:cols*step/2,r:cols*step/2,up:d/2+6,dn:rows*ph-d/2+24}}
+    if(I.idle){const N=I.idle.length+(boss&&!boss.home?1:0),d=Math.round(62*clamp(s,.8,1.1)),els=[...(boss&&!boss.home?[meEl]:[]),...I.idle.map(b=>botEl(b.name))],step=Math.max(...els.map(e=>nameW.get(e)[0]),d)+16,cols=Math.max(1,Math.min(N<=5?N:Math.ceil(N/2),Math.floor(rw/step))),rows=Math.ceil(N/cols),ph=d+46;return{I,d,els,step,cols,rows,ph,l:Math.max(cols*step,I.capW)/2,r:Math.max(cols*step,I.capW)/2,up:d/2+6,dn:rows*ph-d/2+24}}
     const w=Math.round(I.shared?Math.min(132,132/hiA)*Math.max(s,.74):Math.min(100,66/loA)*Math.max(s,.74)),bh=w*I.asp,ch=I.res.some(b=>b.chief)&&meEl;
     const side=[[],[]];I.res.forEach((b,i)=>side[i%2].push(b));const most=Math.max(side[0].length,1),av=Math.round((I.shared?88:80)*s*(most>2?.72:1)),ph=av+46;
     const hh=Math.max((I.shared?58:40)*s,bh*.5),hw=Math.max((I.shared?146:I.res.length?114:86)*s,w*.8),foot=Math.max(18*s,bh*.36);

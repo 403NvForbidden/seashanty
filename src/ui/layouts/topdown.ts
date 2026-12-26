@@ -5,7 +5,7 @@ import type { LayoutDrawing } from '../drawing.ts'
 import { esc, kindOf, ME } from '../parts.ts'
 import { words } from '../words.ts'
 
-const ST={stop:'--stop',fresh:'--run',run:'--run',watch:'--watch'}, RANK=['stop','fresh','run','watch'];
+const ST={stop:'--stop',fresh:'--run',run:'--run',watch:'--watch',fail:'--ink'}, RANK=['stop','fresh','fail','run','watch'];
 const CSS=`
 .at{position:relative;margin:0 auto;font-size:14px;line-height:20px}
 .at-ln{position:absolute;left:0;top:0;width:100%;height:100%;z-index:0;pointer-events:none;overflow:visible}
@@ -132,7 +132,7 @@ function render(root,ctx){
   const key=words.steps.map(([n,l])=>`<span><svg width="26" height="10" aria-hidden="true"><path d="M0 5H26" stroke="currentColor" stroke-width="${wd(n)}"/></svg>${l}</span>`).join('');
   root.classList.toggle('dim',fresh);
   root.innerHTML=`<style>${CSS}</style><div class="at${nar?' at-nar':''}${ctx.enter?' at-enter':''}${fresh?' at-go':''}"><svg class="at-ln" aria-hidden="true"></svg><p class="at-sum" data-t></p>
-  ${D.chief.map(b=>bot(b,Z.pair,'at-chief')).join('')}<div class="at-abs at-nd at-bot at-me"><span class="at-av" data-g="${esc(ME)}">${t.avatar(ME,{size:Z.pair})}</span><span class="n" data-t>${esc(RAW.owner.name)}</span>${RAW.owner.needs_you_total?`<span class="q" data-t>${words.waiting(RAW.owner.needs_you_total)}</span>`:''}</div>
+  ${D.chief.map(b=>bot(b,Z.pair,'at-chief')).join('')}<div class="at-abs at-nd at-bot at-me"${RAW.owner.stopped?' data-k="stop"':''}><span class="at-av" data-g="${esc(ME)}">${t.avatar(ME,{size:Z.pair})}</span><span class="n" data-t>${esc(RAW.owner.name)}</span>${RAW.owner.stopped?`<span class="q" style="color:var(--stop)" data-t>${words.stopped(RAW.owner.stopped)}</span>`:''}${RAW.owner.needs_you_total?`<span class="q" data-t>${words.waiting(RAW.owner.needs_you_total)}</span>`:''}</div>
   ${A.priv.map(p=>`<button class="at-abs at-nd at-priv" data-proj="${esc(p.name)}" data-key="p-${esc(p.name)}" data-p="${esc(p.name)}">${h.lock}<span><span class="n" data-t>${esc(p.name)}</span><span class="m" data-t>${words.sessions(h.totalOf(p.name))}</span></span></button>`).join('')}
   ${A.B.map(b=>bot(b,Z.bot,'at-act')).join('')}${A.idle.map(b=>bot(b,Z.idle,'at-idle')).join('')}${A.lone.length?`<p class="at-abs at-nd at-cap" data-t>${words.looseProjects}</p>`:''}${cols.map(pj).join('')}${cols.map(stack).join('')}
   <div class="at-key" data-t>${key}<span>${words.lineColour}</span></div></div>`;
@@ -145,7 +145,7 @@ function place(root,ctx,o){
   const half=rowEl.map(n=>n.offsetWidth/2),gap=half.slice(1).map((v,i)=>v+half[i]+(nar?10:22)),colW=cols.reduce((a,c)=>a+c.w,0),botW=(half[0]||0)+(half.at(-1)||0)+gap.reduce((a,b)=>a+b,0),W=Math.ceil(Math.max(aw,colW,botW));
   map.style.width=W+'px';root.style.overflowX=W>aw+1?'auto':'';
   let x=(W-colW)/2;cols.forEach((c,i)=>{const b=pjs[i].firstElementChild;c.x=x;c.l=x+c.pad;c.bw=b.offsetWidth;c.bh=b.offsetHeight;c.cx=c.l+c.bw/2;x+=c.w});
-  const bx=Object.create(null),lone=cols.filter(c=>!c.bots.length),mean=a=>a.reduce((p,q)=>p+q,0)/a.length,l0=lone[0]?.x??W-lone.length,l1=lone.length?lone.at(-1).x+lone.at(-1).w:W,ip=clamp(84,(l1-l0)/(A.idle.length||1),130),ic=Math.max((l0+l1)/2,W-botW);
+  const bx=Object.create(null),lone=cols.filter(c=>!c.bots.length),mean=a=>a.reduce((p,q)=>p+q,0)/a.length,l0=lone[0]?.x??W-lone.length,l1=lone.length?lone.at(-1).x+lone.at(-1).w:W,ip=clamp(84,(l1-l0)/(A.idle.length||1),130),ic=A.B.length?Math.max((l0+l1)/2,W-botW):cols.length?(cols[0].x+cols.at(-1).x+cols.at(-1).w)/2:W/2;
   const want=row.map(b=>{const c=cols.filter(c=>c.bots.includes(b));return c.length?mean(c.map(c=>c.cx)):ic+(A.idle.indexOf(b)-(A.idle.length-1)/2)*ip}),pos=spread(want,gap,half[0]||0,W-(half.at(-1)||0));row.forEach((b,i)=>bx[b]=pos[i]);
   // Sockets on a project are in the order of the bots; one straight below its bot gets a straight line, and no socket is below another bot
   const port={},ps=[];cols.forEach(c=>{const bs=[...c.bots].sort((a,b)=>(bx[a]??-1)-(bx[b]??-1)),g=Math.min(24,c.bw*.2,c.bw*.62/Math.max(1,bs.length-1));bs.forEach((b,i)=>{const v=c.cx+(i-(bs.length-1)/2)*g;port[b+'|'+c.p.name]={x:v};ps.push([b,v])})});
@@ -186,7 +186,7 @@ function wires(root,ctx){
     c.side=k=>{const y=y0-k*Math.min(6,c.bh*.5/(c.lines||1));return[c.l+edgeOf(g,m.left+c.l,m.top+y,1,0,c.bw*.4)+3,y]}});
   const kids=[...A.B,...A.idle],tree=d=>`<path class="at-tree" data-w="1.5" d="${d}"/>`;
   if(D.chief.length)o+=tree(`M${r1(bx[D.chief[0]]+Z.pair/2+5)} ${r1(pairY)}H${r1(meX-Z.pair/2-5)}`)+tree(`M${r1(rowC)} ${r1(pairY)}V${r1(busY)}`);
-  else o+=tree(bend([[meX-Z.pair/2-5,pairY],[rowC,pairY],[rowC,busY]],9));
+  else if(kids.length)o+=tree(bend([[meX-Z.pair/2-5,pairY],[rowC,pairY],[rowC,busY]],9));
   o+=kids.map(b=>tree(bend([[rowC,busY],[bx[b],busY],[bx[b],botY-3]],9))).join('');
   const route=e=>{const q=port[e.b+'|'+e.p],x=bx[e.b];if(chief(e.b)){const v=via[e.p],down=Math.abs(v-q.x)<1?[[q.x,q.y]]:[[v,viaY],[q.x,viaY],[q.x,q.y]],l=x-Z.pair/2;
     return v<l-8?[[l+3,pairY],[v,pairY],...down]:[[l+3,pairY],[l-14,pairY],[l-14,turnY],[v,turnY],...down]}const y=G.stem(e.b);return Math.abs(x-q.x)<1?[[q.x,y],[q.x,q.y]]:[[x,y],[x,ry(e.b)],[q.x,ry(e.b)],[q.x,q.y]]};

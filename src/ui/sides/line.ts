@@ -19,11 +19,11 @@ const CSS=`
 .t2 .t2-s{display:grid;grid-template-columns:52px minmax(0,1fr);align-items:center;gap:14px;width:calc(100% - 92px);margin:0 0 0 92px;height:68px;font-size:18px;line-height:24px;font-weight:600;border-radius:10px;text-align:left}
 .t2-ic{display:grid;place-items:center;position:relative;width:52px;height:52px}
 .t2 .t2-s:hover>:last-child{text-decoration:underline;text-underline-offset:4px}
-.t2 .t2-s[data-k=watch]{color:var(--muted);font-size:14px;font-weight:400}
-.t2-s[data-k=watch] .t2-ic{height:36px}
+.t2 .t2-s:is([data-k=watch],[data-k=fail]){color:var(--muted);font-size:14px;font-weight:400}.t2 .t2-s[data-k=fail]{color:var(--ink)}
+.t2-s:is([data-k=watch],[data-k=fail]) .t2-ic{height:36px}
 /* When a name takes two lines, rows are further apart than its lines; one line stays as it is */
-.t2 .t2-s:is([data-k=watch],[data-k=done]){height:auto;min-height:40px;padding:2px 0;line-height:18px}
-.t2-s:is([data-k=watch],[data-k=done])>:last-child{margin:4px 0}
+.t2 .t2-s:is([data-k=watch],[data-k=fail],[data-k=done]){height:auto;min-height:40px;padding:2px 0;line-height:18px}
+.t2-s:is([data-k=watch],[data-k=fail],[data-k=done])>:last-child{margin:4px 0}
 /* Just finished: pale grey, still */
 .t2 .t2-s[data-k=done]{color:var(--muted);font-size:14px;font-weight:400}
 .t2-s[data-k=done] .t2-ic{height:36px}.t2-s[data-k=done] .t2-ic>svg{filter:grayscale(1);opacity:.6}
@@ -39,9 +39,9 @@ const CSS=`
 .t2-you{--d:104px;--b:8px;margin:0 -8px 0 -12px;padding:14px 12px;border-radius:20px;background:color-mix(in srgb,var(--s) 13%,transparent)}
 .t2-you b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:22px;line-height:28px;font-weight:700}
 .t2-you .t2-pic{height:104px}
-.t2-sib{position:relative;flex:none}
+.t2-sib{position:relative;flex:none;container-type:inline-size}.t2-sib .sdx-n{max-width:calc(100cqw - 92px)}
 .t2-sib .sdx-d{position:absolute}
-.t2-far:not(.bad) .t2-box>*{opacity:.5}.t2-far .t2-dots{display:flex;flex-wrap:wrap;margin-left:-20px;overflow:visible}
+.t2-far:not(.bad) .t2-box>*{opacity:.5}.t2-far .t2-dots{display:flex;flex-wrap:wrap;margin-left:-20px;overflow:visible;container-type:inline-size}.t2-far .t2-dots .sdx-d[data-k=stop]{margin:0 calc(100% - 24px) 6px 0}.t2-far{align-items:start}
 .t2-far{margin-top:22px}
 [data-motion=on] .t2-ring{animation:t2-ring 1.6s ease-out infinite}
 [data-motion=on] .t2-breath{animation:t2-breath 2.4s ease-in-out infinite}
@@ -64,16 +64,16 @@ function render(root,ctx){
   const head=bot?`<div class="t2-row"><div class="t2-pic t2-av${first?' t2-nod':''}" ${S.who(bot)}>${t.avatar(bot,{size:88})}</div><h2 class="t2-bot">${esc(bot)}</h2></div>`:'';
   let body;
   if(at){
-    const mine=es.find(e=>e.mine),k=me&&kd(me),n=mine.sibs.length,cols=Math.max(1,Math.ceil(n/4)),rows=Math.ceil(n/cols);
+    const mine=es.find(e=>e.mine),k=me&&kd(me),n=mine.sibs.length,stops=mine.sibs.filter(s=>kd(s)==='stop'),rest=mine.sibs.filter(s=>kd(s)!=='stop'),cols=Math.max(1,Math.ceil(rest.length/4)),rows=Math.ceil(rest.length/cols),top=22+stops.length*34;
     // Sessions beside yours are all on the right of the main line, away from the stops on your way; many stand side by side, so that you are not pushed away
-    const sib=mine.sibs.map((s,i)=>S.dot(ctx,s,`style="left:${60+Math.floor(i/rows)*24}px;top:${22+i%rows*24}px"`)).join('');
+    const sib=stops.map((s,i)=>S.dot(ctx,s,`style="left:60px;top:${26+i*34}px"`)).join('')+rest.map((s,i)=>S.dot(ctx,s,`style="left:${60+Math.floor(i/rows)*24}px;top:${top+i%rows*24}px"`)).join('');
     body=`${bot?'<i class="sp"></i>':''}<div class="t2-row t2-st" data-p="${esc(mine.p)}" ${S.duty(ctx,mine)}${me?'':' aria-current="true"'}>${station(mine.p,84)}<h3 class="t2-pj">${esc(mine.p)}</h3></div>
-      ${me||n?`<div class="t2-sib" style="height:${n?rows*24+(me?46:22):72}px">${sib}</div>`:''}
+      ${me||n?`<div class="t2-sib" style="height:${n?stops.length*34+rows*24+(me?46:22):72}px">${sib}</div>`:''}
       ${me?`<div class="t2-row t2-you" data-sid="${esc(me.id)}" data-k="${k}" style="--s:var(${COL[k]||'--t2-bot'})" aria-current="true" aria-label="${S.say(ctx,me)}" title="${S.say(ctx,me)}"><div class="t2-pic">${k==='stop'?'<span class="t2-ring"></span>':''}<span class="t2-disc"></span>${t.session(me,{size:60})}</div><b>${esc(me.name)}</b></div>`:''}
       ${es.filter(e=>!e.mine).map(e=>`<div class="t2-row t2-far${e.sibs.some(s=>kd(s)==='stop')?' bad':''}" data-p="${esc(e.p)}" ${S.duty(ctx,e)||`title="${esc(e.p)}" aria-label="${esc(e.p)}"`}>${station(e.p,42)}<div class="t2-dots">${e.sibs.map(s=>S.dot(ctx,s)).join('')}</div></div>`).join('')}`;
   }else body=es.map(e=>{const on=e.list.some(s=>WORK.includes(kd(s)));
     return `<i class="sp"></i><section data-p="${esc(e.p)}" ${S.duty(ctx,e)}><div class="t2-row t2-st${on?'':' t2-quiet'}">${station(e.p,on?84:busy?46:64)}<h3 class="t2-pj">${esc(e.p)}</h3></div>${e.list.map(s=>{const k=kd(s);
-      return `<button class="t2-s" ${S.attrs(ctx,s)}><span class="t2-ic${k==='run'?' t2-breath':k==='fresh'&&first?' t2-pop':''}">${k==='stop'?'<span class="t2-ring"></span><span class="t2-disc"></span>':''}${t.session(s,{size:k==='watch'||k==='done'?28:k==='stop'?38:48})}</span><span>${esc(s.name)}</span></button>`}).join('')}</section>`}).join('')||`<i class="sp" style="max-height:24px"></i><div class="t2-none"><p>${words.noProjectYet}</p>${h.hang(bot)}</div>`;
+      return `<button class="t2-s" ${S.attrs(ctx,s)}><span class="t2-ic${k==='run'?' t2-breath':k==='fresh'&&first?' t2-pop':''}">${k==='stop'?'<span class="t2-ring"></span><span class="t2-disc"></span>':''}${t.session(s,{size:k==='watch'||k==='fail'||k==='done'?28:k==='stop'?38:48})}</span><span>${esc(s.name)}</span></button>`}).join('')}</section>`}).join('')||`<i class="sp" style="max-height:24px"></i><div class="t2-none"><p>${words.noProjectYet}</p>${h.hang(bot)}</div>`;
   root.innerHTML=`<div class="sdx t2-side" style="--t2-bot:${bot?`var(${h.botVar(bot)})`:'var(--muted)'}"${first?' data-first="1"':''}><svg class="t2-wire" aria-hidden="true"></svg>${S.top(ctx,bot)}<div class="t2${at?' t2-one':busy?' t2-busy':''}">${head}${body}<i class="end"></i></div></div>`;
   if(me&&kd(me)==='run') root.querySelector('.t2-you .t2-pic>svg').classList.add('t2-breath');
 }
@@ -96,7 +96,7 @@ function wires(root,ctx){
     const hop=(b,d,end)=>{if(b.dataset.k==='fresh'){lit+=p(d,'var(--run)',5);one.push(`M${x} ${y0}V${end}`+d.slice(d.indexOf('Q')))}};
     far.forEach(f=>{const F=g(f.querySelector('.t2-box>*')),rows={};
       all('.sdx-d',f).forEach(b=>{const r=g(b);rows[Math.round(r.m)]=r;if(b.dataset.k==='fresh'){lit+=p(`M${x} ${y0}V${F.m}H${r.x+8}`,'var(--run)',5);one.push(`M${x} ${y0}V${F.m}H${r.x+8}`)}});
-      Object.values(rows).forEach((r,i)=>{o+=p(i?ctx.h.drop(F.r+4,F.m,r.x+r.w/2,r.m,6):`M${F.r} ${F.m}H${r.x+r.w/2}`,THIN,2)})});
+      Object.values(rows).forEach((r,i)=>{o+=p(i?ctx.h.drop(F.r+4,F.m,r.x+r.w/2,r.m,6):`M${F.r} ${F.m}L${r.x+r.w/2} ${r.m}`,THIN,2)})});
     sib.forEach(b=>{const r=g(b),d=turn(r.m,r.x+(b.dataset.k==='stop'?7:r.w/2),16);b.dataset.k==='stop'?mark+=p(d,'var(--stop)',3):o+=p(d,THIN,3);hop(b,d,r.m-16)});
     const d=`M${x} ${y0}V${e}`;
     svg.innerHTML=(slim.length?p(`M${x} ${y0}V${g(slim.at(-1)).m}`,BOT,ctx.h.THIN):'')+o+mark+p(`M${x} ${y0}V${s0.m}`,BOT,q('.t2-st[data-thin]')?ctx.h.THIN:T)+(you?p(`M${x} ${s0.m}V${e}`,c,T):'')+wipe()+`<g class="t2-lit">${k==='fresh'?p(d,'var(--run)',T):''}${lit}</g>`;
@@ -106,7 +106,7 @@ function wires(root,ctx){
     const fat=all('section:not([data-thin]) .t2-st .t2-pic'),slim=all('section[data-thin] .t2-pic');
     let o='',red='',end=fat.length?g(fat.at(-1)).m:0;
     all('section').forEach(sec=>{const m=g(sec.querySelector('.t2-pic')).m;all('.t2-s',sec).forEach(b=>{
-      const r=g(b.firstElementChild),y=r.m,R=20,k=b.dataset.k,pale=k==='watch'||k==='done',X=r.x+(pale?14:6),d=`M${x} ${y0}V${y-R}Q${x} ${y} ${x+R} ${y}H${X}`;
+      const r=g(b.firstElementChild),y=r.m,R=20,k=b.dataset.k,pale=k==='watch'||k==='fail'||k==='done',X=r.x+(pale?14:6),d=`M${x} ${y0}V${y-R}Q${x} ${y} ${x+R} ${y}H${X}`;
       end=Math.max(end,y-R);
       if(k==='stop') red+=p(`M${x} ${m}V${y-R}Q${x} ${y} ${x+R} ${y}H${X}`,'var(--stop)',8);
       else o+=p(turn(y,X),pale?THIN:'var(--run)',pale?3:7);

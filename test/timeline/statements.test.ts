@@ -19,7 +19,7 @@ const WORDS = new Set(`
   session_id workspace_id epoch last_sequence adopted_native_id sequence item_id lifecycle_state turn_completed_at turn_marker hidden
   subagent_row ordinal kind message_role turn_item_id provider_session_id orca_session_id execution_host id cwd session_row_id role ts
   assignee_orca_session_id creator_orca_session_id dispatched_at completed_at status follow_up_of_dispatch_id worktree_id dispatch_id
-  created_at answered_at closed_at owner_dispatch_id release_completed_at item_uid uid number owner_bot_id title ref
+  created_at answered_at closed_at owner_dispatch_id release_completed_at sqlite_master type item_uid uid number owner_bot_id title ref
   name found started lasted at typed sender origin command resolved session creator follows workspace made count d w e l i agent message turn
 `.trim().split(/\s+/))
 const KEYWORDS = new Set('SELECT FROM WHERE AND AS IN IS NOT NULL ORDER BY LIMIT LEFT JOIN ON EXISTS LIKE max min'.split(' '))

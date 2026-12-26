@@ -3,7 +3,7 @@
 import type { Span, TimelineBurst } from '../../protocol.ts'
 import type { Ctx } from '../drawing.ts'
 import { esc, LOOSE } from '../parts.ts'
-import type { Session } from '../graph.ts'
+import { isLive, type Session } from '../graph.ts'
 import { words } from '../words.ts'
 import { BESIDE, busy, straight, type Axis } from './axis.ts'
 import { dayName, HOUR, hm, ticks, waited } from './clock.ts'
@@ -155,7 +155,7 @@ export function card(shown: Shown, burst: TimelineBurst, withBot: boolean): stri
   const bot = burst.bots[0]
   const where = [withBot && bot !== undefined && shown.botLabel(bot), project ?? words.time.ownChat].filter(Boolean).join(words.comma)
   const text = words.time.burstSessions(count, names.map(esc), more && !names.at(-1)!.endsWith('…'))
-  return `<button class="card" data-tl="zoom:${burst.a}:${burst.b}" data-key="z-${burst.a}" aria-label="${esc(`${words.time.zoomTo(hm(burst.a), hm(burst.b), words.time.len(burst.work))}${words.comma}${where}`)}"><strong>${words.time.len(burst.work)}</strong><span>${words.time.fromTo(hm(burst.a), hm(burst.b))}</span><span class="t">${esc(where)}</span><span class="two">${text}</span>${burst.out || burst.back ? `<span>${words.time.given(burst.out, burst.back)}</span>` : ''}</button>`
+  return `<button class="card" data-tl="zoom:${burst.a}:${burst.b}" data-key="z-${burst.a}" aria-label="${esc(`${words.time.zoomTo(hm(burst.a), hm(burst.b), words.time.len(burst.work))}${words.comma}${where}`)}"><strong>${words.time.len(burst.work)}</strong><span>${words.time.fromTo(hm(burst.a), hm(burst.b))}</span><span class="t">${esc(where)}</span><span class="two">${text}</span>${burst.out || burst.back || burst.failed ? `<span>${words.time.given(burst.out, burst.back, burst.failed)}</span>` : ''}</button>`
 }
 export const wordy = (list: readonly TimelineBurst[]): TimelineBurst[] => list.filter(isWordy)
 
@@ -263,9 +263,13 @@ export function hush(paint: Paint, axis: Axis, { rest }: Chats, { y, right, x0 }
 
 // ---- What goes on now ----
 
-/** It shows the session's own page, or, when there is nothing of it on this day, goes to it. */
+/**
+ * It shows the session's own page, or, when there is nothing of it on this day, goes to it. The name has all the room
+ * there is, and two lines: the picture and the colour say the state, and the hint both in words.
+ */
+export const CHIP = 34
 export const chip = ({ ctx, shown }: Paint, session: Session): string =>
-  `<button class="chip" data-kind="${session.kind}" data-tl="${esc(shown.whole.some((work) => work.key === session.id && work.project === session.project) ? `session:${session.id} ${ctx.h.project(session.project)?.key}` : `open:${session.id}`)}" data-sid="${esc(session.id)}" data-key="s-${esc(session.id)}" title="${esc(ctx.h.tip(session))}">${sign(ctx, session, 22)}<b>${esc(session.name)}</b><em>${words.state[session.kind]}</em></button>`
+  `<button class="chip" data-kind="${session.kind}" data-tl="${esc(shown.whole.some((work) => work.key === session.id && work.project === session.project) ? `session:${session.id} ${ctx.h.project(session.project)?.key}` : `open:${session.id}`)}" data-sid="${esc(session.id)}" data-key="s-${esc(session.id)}" title="${esc(ctx.h.tip(session))}" aria-label="${esc(ctx.h.tip(session))}">${sign(ctx, session, 22)}<b>${esc(session.name)}</b><em>${words.state[session.kind]}</em></button>`
 /**
  * Those the map shows as going on, of one bot or of all; private projects have none there. One of a bot
  * that is only for private projects belongs to nobody, also in its hint.
@@ -273,7 +277,7 @@ export const chip = ({ ctx, shown }: Paint, session: Session): string =>
 export const liveOf = ({ ctx, shown }: Paint, bot?: string): Session[] =>
   shown.window.isNow && !ctx.old
     ? ctx.D.ses
-        .filter((session) => ['stop', 'fresh', 'run', 'watch'].includes(session.kind))
+        .filter((session) => isLive(session))
         .map((session) => (session.bot !== null && shown.isSecret(session.bot) ? { ...session, bot: null, source: null } : session))
         .filter((session) => bot === undefined || (session.bot ?? LOOSE) === bot)
     : []

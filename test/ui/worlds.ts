@@ -22,7 +22,7 @@ export interface Fixture {
   days?: Record<string, TimelineDay>
 }
 
-type State = 'stop' | 'run' | 'watch' | 'done' | 'unknown'
+type State = 'stop' | 'run' | 'watch' | 'fail' | 'done' | 'unknown'
 interface Session {
   name: string
   state: State
@@ -59,10 +59,11 @@ export const settings: Settings = {
   privateProjects: []
 }
 
-const MAIN: Record<State, Pick<SessionRow, 'mainState' | 'monitoring'>> = {
+const MAIN: Record<State, Pick<SessionRow, 'mainState' | 'monitoring' | 'failed'>> = {
   stop: { mainState: 'blocked', monitoring: false },
   run: { mainState: 'working', monitoring: false },
   watch: { mainState: 'done', monitoring: true },
+  fail: { mainState: 'done', monitoring: false, failed: true },
   done: { mainState: 'done', monitoring: false },
   unknown: { mainState: null, monitoring: false }
 }
@@ -194,6 +195,7 @@ export const busy: World = {
 /** The same, and bots that are responsible: without sessions there, for a private project, and with sessions. */
 const duty = (key: string, botId: string): Change => ({ kind: 'duty', key, botId, on: true })
 const duties: Change[] = [duty('p-orchard', 'ember'), duty('p-vault', 'quill'), duty('p-compass', 'kite'), duty('p-shore', 'kite')]
+const LOOSE_NEW: Session = { name: '新开的', state: 'run', space: 'loose' }
 const NEW: Session = { name: '新开的会话', state: 'run', bot: 'kite', space: 'new' }
 
 /** The large size: 15 bots, 20 projects, 40 sessions in one, 20 of them waiting. */
@@ -240,6 +242,8 @@ const few: World = {
 const failed: ReadResult<WorkspaceRow[]> = { status: 'failed', reason: 'timeout' }
 const at = (round: number) => ({ round, readAt: Date.now(), intervalMs: 10_000 })
 const viewing = (bot: string | null) => ({ lastViewed: { bot } })
+
+export const ROWS = ['stop fail run', 'stop watch watch', 'stop fail watch watch', 'run fail fail', 'stop stop run', 'run watch watch watch', 'fail fail fail fail', 'fail fail fail fail fail', 'fail fail fail watch watch', 'fail fail fail fail watch'] as const
 
 export const fixtures = {
   busy: () => fixtureOf(busy, viewing('kite')),
@@ -309,6 +313,64 @@ export const fixtures = {
       },
       viewing('kite')
     ),
+  /** The bot kite has two that wait in every project, one with a long name. */
+  waiting: () =>
+    fixtureOf(
+      { ...busy, projects: busy.projects.map((project) => ({ ...project, sessions: [...project.sessions, ...['登录跳转 修一下然后把测试也补上', '发布说明'].map((name) => ({ name, state: 'stop' as const, bot: 'kite', hours: 1 }))] })) },
+      viewing('kite')
+    ),
+  /** The bot kite shares each of so many projects with three others; no bot has a session in each of them too. */
+  ...Object.fromEntries([1, 3, 4, 5, 6].map((count) => [`sharing${count}`, () => fixtureOf({
+    bots: ['kite', 'owl', 'moss', 'harbor'].map((id, i) => ({ id, name: ['纸鸢工坊', 'Night Owl', '青苔', '灯塔'][i]! })),
+    projects: Array.from({ length: count }, (_, p) => ({ key: `p${p}`, name: `project-${p + 1}`, sessions: ['kite', 'owl', 'moss', 'harbor', undefined].map((bot, i) => ({ name: `会话 ${p + 1}-${i + 1}`, state: 'run' as const, ...(bot ? { bot } : {}) })) }))
+  }, viewing('kite'))])) as Record<`sharing${1 | 3 | 4 | 5 | 6}`, () => Fixture>,
+  /** A project of so many bots besides kite, one of them with a long name; and one that only kite works in. */
+  ...Object.fromEntries([1, 7].map((others) => [`crew${others}`, () => {
+    const bots = [{ id: 'kite', name: '纸鸢工坊' }, ...['Night Owl', '青苔', '灯塔', 'The Lighthouse Keepers of the North', '小火', 'Quill & Ink', '星图'].slice(0, others).map((name, i) => ({ id: `o${i}`, name }))]
+    const sessions = bots.map(({ id }, i): Session => ({ name: `会话 ${i + 1}`, state: 'run', bot: id }))
+    return fixtureOf({ bots, projects: [{ key: 'p0', name: 'shoreline', sessions }, { key: 'p1', name: 'lantern-notes', sessions: [{ name: '潮汐表 改版', state: 'run', bot: 'kite' }] }] }, viewing('kite'))
+  }])) as Record<`crew${1 | 7}`, () => Fixture>,
+  /** One session of each kind failed: in a project of one bot, in a shared one, and one of no bot. */
+  broken: () =>
+    fixtureOf(
+      { ...busy, projects: busy.projects.map((project) => ({ ...project, sessions: [...project.sessions, ...(['kite', undefined] as const).map((bot) => ({ name: bot ? '证书 过期' : '没人管的', state: 'fail' as const, ...(bot ? { bot } : {}), hours: 1 }))] })) },
+      viewing('kite')
+    ),
+  /** One bot's chat with sessions of these kinds in one project, which has them on more than one row. */
+  ...Object.fromEntries(ROWS.map((kinds) => [
+    `rows ${kinds}`,
+    () => fixtureOf({ bots: [{ id: 'kite', name: '纸鸢工坊' }], projects: [{ key: 'p1', name: 'shoreline', sessions: kinds.split(' ').map((state, i): Session => ({ name: ['首页 加载慢', '证书 过期', '潮汐表 改版', '离线缓存 清理', '深色 配色'][i]!, state: state as State, bot: 'kite', hours: i })) }] }, viewing('kite'))
+  ])) as Record<`rows ${(typeof ROWS)[number]}`, () => Fixture>,
+  /** Somebody who has just begun: so many bots, and so many projects with a session. The first bot has the first project, a second one shares it. */
+  ...Object.fromEntries(
+    [[0, 1], [0, 2], [1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2]].map(([bots, projects]) => [
+      `new${bots}${projects}`,
+      () =>
+        fixtureOf({
+          bots: ['纸鸢工坊', '青苔'].slice(0, bots).map((name, i) => ({ id: `b${i}`, name })),
+          projects: ['shoreline', 'lantern-notes'].slice(0, projects).map((name, p) => ({
+            key: `p${p}`, name,
+            sessions: (p === 0 && bots === 2 ? [0, 1] : [0]).map((n): Session => ({ name: ['潮汐表 改版', '首页 加载慢'][n]!, state: n ? 'done' : 'run', ...(bots > p ? { bot: `b${n || p}` } : {}) }))
+          }))
+        })
+    ])
+  ) as Record<`new${'01' | '02' | '10' | '11' | '12' | '20' | '21' | '22'}`, () => Fixture>,
+  /** An Orca as it is after the first start: one project, and nothing in it. */
+  fresh: () => fixtureOf({ bots: [], projects: [{ key: 'home', name: 'Home', sessions: [], empty: 1 }] }),
+  /** One bot that has no project, and a project that has no bot. */
+  apart: () => fixtureOf({ bots: [{ id: 'b0', name: '纸鸢工坊' }], projects: [{ key: 'p0', name: 'shoreline', sessions: [{ name: '潮汐表 改版', state: 'run' }] }] }),
+  apart2: () => fixtureOf({ bots: [{ id: 'b0', name: '纸鸢工坊' }], projects: ['shoreline', 'lantern-notes'].map((name, p) => ({ key: `p${p}`, name, sessions: [{ name: '潮汐表 改版', state: 'run' as const }] })) }),
+  /** The same with the shortest names: the headings above are wider than what stands below them. */
+  ...Object.fromEntries([1, 2].flatMap((bots) => [1, 2].map((projects) => [`short${bots}${projects}`, () => fixtureOf({
+    bots: ['Heron', '鹭'].slice(0, bots).map((name, i) => ({ id: `b${i}`, name })),
+    projects: ['harbour', 'q'].slice(0, projects).map((name, p) => ({ key: `p${p}`, name, sessions: [{ name: 'a', state: 'run' as const }] }))
+  })]))) as Record<`short${1 | 2}${1 | 2}`, () => Fixture>,
+  /** A session of no bot has just started: the first one of its project, beside others, and where bots have sessions too. */
+  looseFirst: () => fixtureOf({ bots: [], projects: [{ key: 'p1', name: 'quay', sessions: [], empty: 1 }], started: { p1: [LOOSE_NEW] } }),
+  looseNext: () => fixtureOf({ bots: [{ id: 'b0', name: 'Heron' }], projects: [{ key: 'p1', name: 'quay', sessions: [{ name: 'a', state: 'run' }, { name: 'b', state: 'fail' }] }], started: { p1: [LOOSE_NEW, { ...LOOSE_NEW, name: 'c' }] } }),
+  looseShared: () => fixtureOf({ ...busy, started: { 'p-shore': [LOOSE_NEW] } }, viewing(null)),
+  /** Nothing goes on, and one session failed. */
+  onlyBroken: () => fixtureOf({ bots: [{ id: 'kite', name: '纸鸢工坊' }], projects: [{ key: 'p1', name: 'shoreline', sessions: [{ name: '证书 过期', state: 'fail', bot: 'kite', hours: 1 }, { name: 'README 改写', state: 'done', bot: 'kite', hours: 3 }] }] }, viewing('kite')),
   /** Every session is so new that Orca has not named it yet. */
   unnamed: () => fixtureOf({ ...busy, projects: busy.projects.map((project) => ({ ...project, sessions: project.sessions.map((session) => ({ ...session, name: '' })) })) }, viewing('kite')),
   /** Half an emoji, as a worker that let it through would send it. */
@@ -361,7 +423,7 @@ const NAMES: Record<string, string> = {
   '潮汐表 改版': 'Tide table redesign', '首页 加载慢': 'Home page loads slowly', '夜间模式 配色': 'Dark mode palette', '旧接口 清理': 'Old API clean-up',
   图片压缩: 'Image compression', 'README 改写': 'README rewrite', '搜索 排序': 'Search ranking', 离线缓存: 'Offline cache', '周报 模板': 'Weekly report template',
   '导入 测试': 'Import tests', '节气 数据': 'Season data', '节气 校对': 'Season proofreading', '路线 规划': 'Route planning', '表单 校验': 'Form validation',
-  '权限 梳理': 'Permission review', 不该出现: 'MUST-NOT-SHOW', 新开的会话: 'Brand new session', 和一个写不下的很长很长的名字: ' with a very long name that never fits'
+  '权限 梳理': 'Permission review', 不该出现: 'MUST-NOT-SHOW', '证书 过期': 'Certificate expired', '登录跳转 修一下然后把测试也补上': 'Repair the login redirect', 发布说明: 'Release notes', 没人管的: 'Nobody’s session', 新开的会话: 'Brand new session', 和一个写不下的很长很长的名字: ' with a very long name that never fits'
 }
 const CHINESE = new RegExp(Object.keys(NAMES).sort((a, b) => b.length - a.length).join('|'), 'g')
 /** Any text with these names in it: a name, a key, a selector. */

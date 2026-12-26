@@ -24,6 +24,18 @@ const FILES = {
   items: 'bot-items.sqlite'
 } as const
 
+/**
+ * The tables without which a source says nothing. Orca makes most of these files only when there is something to put
+ * in: no file, or one without any table, is a new Orca. One that has others but not these was changed.
+ */
+const TABLES: Record<keyof typeof FILES, readonly string[]> = {
+  chats: ['journal_chat_state', 'journal_items', 'agent_session_records'],
+  search: ['sessions', 'messages'],
+  links: ['provider_links'],
+  mail: ['dispatch_contexts', 'worker_dispatches', 'question_threads'],
+  items: ['items', 'item_events', 'item_links']
+}
+
 // ---- Whether a name stands in a message ----
 
 /** Quick, for the whole of a long message: without the usual marks. */
@@ -43,6 +55,7 @@ const letter = `CASE WHEN ${NO_LETTERS.map(([a, b]) => `c BETWEEN ${a} AND ${b}`
       WHEN c BETWEEN 1040 AND 1071 OR c BETWEEN 913 AND 939 THEN char(c + 32) WHEN c BETWEEN 1024 AND 1039 THEN char(c + 80) ELSE lower(char(c)) END`
 
 export const SQL = {
+  tables: `SELECT name FROM sqlite_master WHERE type = 'table'`,
   chats: `SELECT session_id, workspace_id, epoch, last_sequence FROM journal_chat_state WHERE epoch IS NOT NULL`,
   name: `SELECT json_extract(record_json, '$.conversationName') AS name, json_extract(record_json, '$.provider') AS agent
     FROM agent_session_records WHERE session_id = ?`,
@@ -136,8 +149,11 @@ export interface Wait {
   start: number
   end: number | null
 }
-/** `ok`. `changed`: a field is gone, which `field` names. `not-read`: closed, busy or not there; it may pass. */
-export type SourceState = { state: 'ok' } | { state: 'changed'; field: string } | { state: 'not-read' }
+/**
+ * `ok`. `empty`: Orca has not begun with it yet, so there is nothing to miss. `changed`: a table or field is gone,
+ * which `field` names. `not-read`: closed, busy, or not there any more; it may pass.
+ */
+export type SourceState = { state: 'ok' } | { state: 'empty' } | { state: 'changed'; field: string } | { state: 'not-read' }
 
 export interface Look {
   /** Found since the last look, each once. */
@@ -157,8 +173,12 @@ class Changed extends Error {
     this.field = field
   }
 }
+/** Orca has not made this database, or nothing in it yet. */
+class Empty extends Error {}
 /** Orca opened a database that was read without a lock: what came out may be half of two states. */
 class Disturbed extends Error {}
+/** The same, when SQLite notices it first. */
+const isTorn = (error: unknown): boolean => error instanceof Disturbed || /malformed(?! JSON)|not a database/i.test(messageOf(error))
 /**
  * A field that is wrong on some rows is Orca's business; one that is right on none has changed. `good` is
  * kept from look to look: Orca does not change while it runs.
@@ -281,6 +301,9 @@ export interface OrcaDeps {
   isKnown: (workspace: string) => boolean
 }
 
+/** Whether there is nothing about this source that is not known. */
+export const isWhole = ({ state }: SourceState): boolean => state === 'ok' || state === 'empty'
+
 export class OrcaTimes {
   readonly states: Record<SourceName, SourceState> = { turns: { state: 'not-read' }, terminals: { state: 'not-read' }, dispatches: { state: 'not-read' }, items: { state: 'not-read' } }
   private readonly deps: OrcaDeps
@@ -312,6 +335,8 @@ export class OrcaTimes {
   private open: Wait[] = []
   private readonly stamps = new Map<string, string>()
   private readonly good = new Set<string>()
+  /** Sources that were there in this run: what is gone afterwards is no new Orca. */
+  private readonly met = new Set<SourceName>()
   private lastLook = 0
   private breath = 0
 
@@ -348,8 +373,8 @@ export class OrcaTimes {
     this.breath = performance.now()
     // Work handed out first: it says who made the workspaces that are gone.
     await this.source('dispatches', async () => look.dispatches.push(...(await this.readDispatches())))
-    await this.source('turns', async () => this.readChats(look.turns))
-    await this.source('terminals', async () => this.readTerminals(look.turns))
+    await this.source('turns', async () => look.turns.push(...(await this.readChats())))
+    await this.source('terminals', async () => look.turns.push(...(await this.readTerminals())))
     await this.source('items', async () => look.waits.push(...(await this.readItems())))
     const running = [...[...this.chats.values()].flatMap((chat) => chat.running), ...[...this.terminals.values()].filter((turn) => turn !== null)]
     look.running = { turns: running, dispatches: this.going, waits: this.open }
@@ -360,6 +385,7 @@ export class OrcaTimes {
   async titles(items: readonly number[]): Promise<Map<number, string> | null> {
     const found = new Map<number, string>()
     if (items.length === 0) return found
+    if (this.states.items.state === 'empty') return found
     if (this.states.items.state !== 'ok') return null
     return this.with(['items'], async ([db]) => {
       const title = db!.prepare(SQL.title)
@@ -372,18 +398,24 @@ export class OrcaTimes {
 
   // ---- Opening ----
 
-  private async source(name: SourceName, read: () => Promise<unknown>): Promise<void> {
+  /** `read` hands over what it found only at its end, so that nothing of a disturbed reading gets out. */
+  private async source(name: SourceName, read: () => Promise<unknown>, isAgain = false): Promise<void> {
     try {
       await read()
       this.states[name] = { state: 'ok' }
+      this.met.add(name)
     } catch (error) {
-      this.states[name] = stateOf(error)
-      if (error instanceof Disturbed) this.forget(name)
+      this.states[name] = error instanceof Empty && !this.met.has(name) ? { state: 'empty' } : stateOf(error)
+      if (!isTorn(error)) return
+      this.forget(name)
+      // Once more at once: when Orca has opened it meanwhile, it is read in the usual way now.
+      if (!isAgain) await this.source(name, read, true)
     }
   }
   /** Reads all of it again with the next look. What came out already is known by its lines. */
   private forget(name: SourceName): void {
-    if (name === 'turns') this.chats.clear()
+    // What was at work stays: when its session is gone by now, that is all there is of it.
+    if (name === 'turns') for (const chat of this.chats.values()) chat.epoch = ''
     else if (name === 'dispatches') this.settled.clear()
     else if (name === 'items') {
       this.lastEvent = 0
@@ -409,7 +441,7 @@ export class OrcaTimes {
     try {
       for (const name of names) {
         const path = join(this.deps.folder, FILES[name])
-        await stat(path)
+        await this.statOf(FILES[name])
         const isOpen = await stat(`${path}-wal`).then(() => true, () => false)
         const address = pathToFileURL(path)
         if (!isOpen) {
@@ -421,6 +453,9 @@ export class OrcaTimes {
         dbs.push(db)
         // In every other mode a reader can hold up Orca.
         if (isOpen && db.prepare('PRAGMA journal_mode').all()[0]?.journal_mode !== 'wal') throw new Changed(`${FILES[name]} journal_mode`)
+        const tables = db.prepare(SQL.tables).all().map((row) => String(row.name)).filter((each) => !each.startsWith('sqlite_'))
+        if (tables.length === 0) throw new Empty()
+        for (const table of TABLES[name]) if (!tables.includes(table)) throw new Changed(table)
       }
       const found = await read(dbs)
       // Without a lock only this says that nobody wrote meanwhile.
@@ -431,8 +466,12 @@ export class OrcaTimes {
     }
   }
 
+  private statOf = (file: string) =>
+    stat(join(this.deps.folder, file)).catch((error: unknown) => {
+      throw (error as { code?: string } | null)?.code === 'ENOENT' ? new Empty() : error
+    })
   private async stampOf(names: readonly (keyof typeof FILES)[]): Promise<string> {
-    const stamp = (file: string) => stat(join(this.deps.folder, file)).then((info) => `${info.ino} ${info.size} ${info.mtimeMs}`)
+    const stamp = (file: string) => this.statOf(file).then((info) => `${info.ino} ${info.size} ${info.mtimeMs}`)
     return (await Promise.all(names.flatMap((name) => [stamp(FILES[name]), stamp(`${FILES[name]}-wal`).catch(() => 'closed')]))).join()
   }
   /** Whether this file changed since `done` was called the last time. */
@@ -444,30 +483,22 @@ export class OrcaTimes {
 
   // ---- Chats ----
 
-  private async readChats(out: Turn[]): Promise<void> {
+  private async readChats(): Promise<Turn[]> {
     const { isNew, done } = await this.changed(['chats'])
-    if (!isNew) return
+    if (!isNew) return []
+    const places = new Map<string, string>()
+    const next: [string, Chat, Turn[]][] = []
+    let isAll = true
     await this.with(['chats'], async ([db]) => {
       const fields = new Fields(this.good)
       const rows = db!.prepare(SQL.chats).all()
-      const places = new Map<string, string>()
       for (const row of rows) {
         const [session, workspace] = [textOf(row.session_id), textOf(row.workspace_id)]
         if (fields.note('journal_chat_state.workspace_id', session !== null && workspace !== null)) places.set(session!, workspace!)
       }
       fields.refuse()
-      this.places = places
       const ask = { name: db!.prepare(SQL.name), typed: db!.prepare(SQL.typed), opening: db!.prepare(SQL.opening), turns: db!.prepare(SQL.turns), messages: db!.prepare(SQL.messages), asks: db!.prepare(SQL.asks), signs: db!.prepare(SQL.signs) }
 
-      // Its workspace was deleted while it worked: this is all there will ever be of that turn.
-      for (const [session, chat] of this.chats) {
-        if (places.has(session)) continue
-        for (const turn of chat.running) out.push(closeAt(turn, this.lastLook))
-        this.chats.delete(session)
-      }
-
-      const next: [string, Chat, Turn[]][] = []
-      let isAll = true
       for (const row of rows) {
         const session = textOf(row.session_id)
         const workspace = textOf(row.workspace_id)
@@ -478,15 +509,11 @@ export class OrcaTimes {
         }
         const epoch = String(row.epoch)
         const counter = numberOf(row.last_sequence)
-        const known = this.chats.get(session)
+        const before = this.chats.get(session)
         const onMap = this.deps.mapName(session)
-        // Also when nothing else is new: it may have been moved.
-        if (known && known.workspace !== workspace) {
-          known.workspace = workspace
-          known.running = known.running.map((turn) => ({ ...turn, workspace }))
-          // Its name may be read now, or not any more.
-          known.seen = -1
-        }
+        const isMoved = before !== undefined && before.workspace !== workspace
+        // Also when nothing else is new: it may have been moved. Its name may be read now, or not any more.
+        const known = isMoved ? { ...before, workspace, seen: -1, running: before.running.map((turn) => ({ ...turn, workspace })) } : before
         if (known?.epoch === epoch && known.seen === counter && (onMap === '' || onMap === known.onMap || onMap === cleanSessionName(known.named))) continue
         const chat: Chat = known?.epoch === epoch ? { ...known, messages: [...known.messages] }
           : { workspace, epoch, seen: 0, from: 0, messages: [], lastOrdinal: -1, countedTo: 0, running: [], named: '', onMap: '', isTyped: false, hasFirst: false, askedTo: -1, agent: '' }
@@ -498,19 +525,30 @@ export class OrcaTimes {
         } catch (error) {
           // One broken record is not a changed format.
           if (!isBrokenRow(error)) throw error
+          if (known && isMoved) next.push([session, known, []])
         }
         await this.rest()
       }
       fields.refuse()
-      // Only now: when a field is gone, all of these are asked for again.
-      for (const [session, chat, finished] of next) {
-        this.chats.set(session, chat)
-        out.push(...finished)
-      }
-      this.lastLook = this.deps.now()
-      // The others are asked for again, also when Orca writes nothing meanwhile.
-      if (isAll) done()
     })
+
+    // Only now: when a field is gone, or Orca wrote while this was read without a lock, all of it is asked for again.
+    const found: Turn[] = []
+    this.places = places
+    // Its workspace was deleted while it worked: this is all there will ever be of that turn.
+    for (const [session, chat] of this.chats) {
+      if (places.has(session)) continue
+      for (const turn of chat.running) found.push(closeAt(turn, this.lastLook))
+      this.chats.delete(session)
+    }
+    for (const [session, chat, finished] of next) {
+      this.chats.set(session, chat)
+      found.push(...finished)
+    }
+    this.lastLook = this.deps.now()
+    // The others are asked for again, also when Orca writes nothing meanwhile.
+    if (isAll) done()
+    return found
   }
 
   private readChat(session: string, chat: Chat, ask: Record<'name' | 'typed' | 'opening' | 'turns' | 'messages' | 'asks' | 'signs', ReturnType<Database['prepare']>>, fields: Fields): Turn[] {
@@ -591,7 +629,9 @@ export class OrcaTimes {
 
   // ---- Agents in a terminal ----
 
-  private async readTerminals(out: Turn[]): Promise<void> {
+  private async readTerminals(): Promise<Turn[]> {
+    const out: Turn[] = []
+    if (this.states.turns.state === 'empty') throw new Empty()
     if (this.states.turns.state !== 'ok') throw new Error('without the chats nobody can tell which are terminals')
     const now = this.deps.now()
     const { isNew, done } = await this.changed(['links', 'search'])
@@ -664,6 +704,7 @@ export class OrcaTimes {
         }
       }
     }
+    return out
   }
 
   // ---- Work handed out ----

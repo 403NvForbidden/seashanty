@@ -4,7 +4,7 @@ import { appendFile, chmod, mkdir, readdir, readFile, rm, writeFile } from 'node
 import { join } from 'node:path'
 import type { TimelineDay } from '../../src/protocol.ts'
 import { boundsOf, moveDay, dayOf, type Line, type TurnLine } from '../../src/timeline/lines.ts'
-import { loadSqlite } from '../../src/timeline/sqlite.ts'
+import { loadSqlite, type Sqlite } from '../../src/timeline/sqlite.ts'
 import type { Append } from '../../src/timeline/store.ts'
 import { parseOptions, Timeline, type Known } from '../../src/timeline/timeline.ts'
 import { hashOf } from '../../src/read.ts'
@@ -41,8 +41,11 @@ class Map1 {
   spaces = [space(1), space(2), space(5)]
   chosen: Record<string, string> = {}
   gone = new Set<string>()
+  near = new Map<string, Set<string>>()
+  isSure = true
   secretSessions = () => [...this.places].flatMap(([session, workspace]) => (workspace === SECRET_HOME || this.locked.has(workspace.split('::')[0]!) ? [hashOf(session)] : []))
   known = (): Known => ({
+    isSure: this.isSure,
     secretSessions: this.secretSessions(),
     placeOf: (workspace) => {
       if (workspace === HOME) return { project: null, bot: botId(1) }
@@ -55,7 +58,7 @@ class Map1 {
       const found = this.spaces.find((each) => folder === pathOf(each) || folder.startsWith(`${pathOf(each)}/`))
       return found ? { workspace: found, exact: folder === pathOf(found) } : null
     },
-    bots: new Map([[botId(1), 'bot 1']]), projects: this.projects, locked: this.locked, lockedBots: this.lockedBots, discreet: new Set([botId(3), botId(4)]),
+    bots: new Map([[botId(1), 'bot 1']]), projects: this.projects, locked: this.locked, lockedBots: this.lockedBots, discreet: new Set([botId(3), botId(4)]), near: this.near,
     sessions: this.sessions, chosen: (session) => this.chosen[session] ?? null
   })
 }
@@ -341,6 +344,70 @@ describe('work handed out, and what waits', () => {
     const files = await Promise.all((await readdir(t.folder)).filter((name) => name.endsWith('.jsonl')).map((name) => readFile(join(t.folder, name), 'utf8')))
     assert.ok(!files.join().includes('call'), 'titles are not stored')
   })
+  describe('an item without work to go by, of a bot that has, or had, something in a private project', () => {
+    const titleOf = async (t: Awaited<ReturnType<typeof make>>) => (await t.day()).waiting.items.map(({ item, title }) => [item, title])
+    const make1 = async () => {
+      const t = await make()
+      t.db.chat(s2, HOME)
+      t.db.botItem(1, botId(1), 'about the plan', [[at(8), 'needs_you']])
+      t.db.dispatch('ctx-open', { session: s1, creator: s2, workspace: space(1), out: at(9), back: at(10) })
+      t.db.botItem(2, botId(1), 'about open work', [[at(9), 'needs_you']], ['ctx-open'])
+      return t
+    }
+    const hidden = [[1, null], [2, 'about open work']]
+    test('nothing there: both titles', async () => {
+      const t = await make1()
+      await t.look()
+      assert.deepEqual(await titleOf(t), [[1, 'about the plan'], [2, 'about open work']])
+    })
+    test('the map has a session or a workspace of it there; and still after it is gone and the plugin was started again', async () => {
+      const t = await make1()
+      t.map.near.set(SECRET, new Set([botId(1)]))
+      assert.deepEqual(await titleOf(t), hidden, 'at once, before the first look')
+      await t.look()
+      t.map.near.clear()
+      await t.look()
+      assert.deepEqual(await titleOf(t), hidden)
+      const again = await restarted(t)
+      assert.deepEqual(await titleOf(again), hidden)
+      // The project is open again: there is nothing to hide.
+      again.map.locked.delete(SECRET)
+      again.map.projects.set(SECRET, 'five')
+      await again.timeline.setLocked(again.map.known(), [SECRET])
+      await again.look()
+      assert.deepEqual(await titleOf(again), [[1, 'about the plan'], [2, 'about open work']])
+      assert.deepEqual((JSON.parse(await readFile(join(again.folder, 'about.json'), 'utf8')) as { near: object }).near, {})
+    })
+    test('it handed work out to it, or had a workspace made there, by Orca\'s records alone', async () => {
+      for (const made of [false, true]) {
+        const t = await make1()
+        t.db.dispatch('ctx-secret', { session: s4, creator: s2, workspace: space(5), out: at(9), back: at(10), made })
+        if (made) t.db.chat(s4, space(5))
+        await t.look()
+        assert.deepEqual(await titleOf(t), hidden)
+      }
+    })
+    test('it handed work out to it, Orca has no record of that any more, and the plugin was started again', async () => {
+      const t = await make1()
+      t.db.dispatch('ctx-secret', { session: s4, creator: s2, workspace: space(5), out: at(9), back: at(10) })
+      await t.look()
+      t.db.run('mail', "DELETE FROM dispatch_contexts WHERE id = 'ctx-secret'")
+      assert.deepEqual(await titleOf(await restarted(t)), hidden)
+    })
+    test('it worked in a project before that became private: the files say so, and Orca does not any more', async () => {
+      const t = await make1()
+      t.db.chat(s1, space(1))
+      t.db.turn(s1, { start: at(9), end: at(9, 30) })
+      await t.look()
+      t.db.forget(s1)
+      t.map.locked.set(OPEN, 'one')
+      t.map.projects.delete(OPEN)
+      t.db.run('mail', 'DELETE FROM dispatch_contexts')
+      await t.timeline.setLocked(t.map.known(), [])
+      await t.look()
+      assert.deepEqual((await titleOf(t))[0], [1, null])
+    })
+  })
   test('the titles of a day that is over are read once, those of today every time', async () => {
     const t = await make()
     const past = '2026-12-23'
@@ -382,6 +449,49 @@ describe('when something is wrong', () => {
     t.db.run('items', 'ALTER TABLE item_events RENAME COLUMN made_at TO created_at')
     await t.look()
     assert.equal((await t.lines()).filter((line) => line.kind === 'wait').length, 1)
+  })
+
+  describe('an Orca that is new', () => {
+    const FILES = { items: ['bot-items.sqlite', ['items', 'item_events', 'item_links']], search: ['ai-vault/session-search.sqlite', ['sessions', 'messages']], links: ['agent-hooks/agent-identities.db', ['provider_links']] } as const
+    const remove = async (t: Awaited<ReturnType<typeof make>>, name: keyof typeof FILES) => {
+      t.db.dbs[name].close()
+      Object.assign(t.db.dbs[name], { close: () => {} })
+      for (const end of ['', '-wal', '-shm']) await rm(join(t.db.folder, FILES[name][0] + end), { recursive: true, force: true })
+    }
+    test('no file yet, or a file without tables: nothing is missing, and it comes when Orca begins with it', async () => {
+      for (const how of ['no file', 'no table'] as const) {
+        const t = await make()
+        t.db.chat(s1, space(1))
+        t.db.turn(s1, { start: at(9), end: at(9, 30) })
+        for (const name of ['items', 'search', 'links'] as const) {
+          if (how === 'no file') await remove(t, name)
+          else for (const table of FILES[name][1]) t.db.run(name, `DROP TABLE ${table}`)
+        }
+        await t.look()
+        assert.deepEqual([t.logs, (await t.day()).off, (await t.day()).sessions.length], [[], [], 1], how)
+        assert.deepEqual((await t.lines()).filter((line) => line.kind === 'read'), [{ v: 1, kind: 'read', at: at(12, 1) }], how)
+        if (how === 'no table') continue
+        const real = (await loadSqlite())!
+        const items = new real.DatabaseSync(join(t.db.folder, 'bot-items.sqlite'))
+        items.exec(`PRAGMA journal_mode=WAL; CREATE TABLE items (uid TEXT, number INTEGER, owner_bot_id TEXT, title TEXT); CREATE TABLE item_links (item_uid TEXT, kind TEXT, ref TEXT);
+          CREATE TABLE item_events (id INTEGER PRIMARY KEY, item_uid TEXT, kind TEXT, data TEXT, created_at INTEGER); INSERT INTO items VALUES ('u', 1, '${botId(1)}', 'first'); INSERT INTO item_events VALUES (1, 'u', 'status', '{"to":"needs_you"}', ${at(10)})`)
+        open.push(items)
+        await t.look()
+        assert.deepEqual((await t.day()).waiting.items.map(({ title }) => title), ['first'])
+      }
+    })
+    test('a table that is gone while others are there, and a file that was there a moment ago, are failures', async () => {
+      const t = await make()
+      t.db.run('items', 'ALTER TABLE items RENAME TO things')
+      await t.look()
+      assert.deepEqual([t.logs, (await t.day()).off], [['timeline-off items: items'], ['items']])
+      const u = await make()
+      u.db.botItem(1, botId(1), 'title', [[at(8), 'needs_you']])
+      await u.look()
+      await remove(u, 'items')
+      await u.look()
+      assert.deepEqual([u.logs, (await u.day()).off], [['timeline-not-read items'], ['items']])
+    })
   })
 
   test('a field inside is gone, or in seconds: the same; and one odd turn is only left out', async () => {
@@ -491,31 +601,94 @@ describe('when something is wrong', () => {
     assert.deepEqual([t.logs, (await t.lines()).map((line) => line.kind).sort()], [[], ['read', 'turn', 'wait']])
   })
 
-  test('one that Orca opens while it is read without a lock: read again', async () => {
+  /** Orca's databases, with somebody who does `what` each time one is opened without a lock, or asked for something. */
+  const meddled = async ({ opened, asked }: { opened?: (path: string, real: Sqlite) => void; asked?: (sql: string) => void }) => {
     const real = (await loadSqlite())!
+    return async (): Promise<Sqlite> => ({
+      DatabaseSync: class extends real.DatabaseSync {
+        constructor(path: string | URL, options?: { readOnly?: boolean }) {
+          super(path, options ?? {})
+          if (path instanceof URL) opened?.(path.pathname, real)
+        }
+        prepare(sql: string) {
+          const statement = super.prepare(sql)
+          if (!asked) return statement
+          return { all: (...values: (string | number)[]) => (asked(sql), statement.all(...values)) }
+        }
+      }
+    })
+  }
+  const write = (real: Sqlite, path: string, sql: string) => {
+    const db = new real.DatabaseSync(path)
+    db.exec(sql)
+    db.close()
+  }
+
+  test('one that Orca opens while it is read without a lock: read again at once', async () => {
     let isTouched = false
     const t = await make({
-      sqlite: async () => ({
-        DatabaseSync: class extends real.DatabaseSync {
-          constructor(path: string | URL, options?: { readOnly?: boolean }) {
-            super(path, options ?? {})
-            if (!(path instanceof URL) || isTouched) return
-            isTouched = true
-            const db = new real.DatabaseSync(path.pathname)
-            db.exec(`INSERT INTO item_events (item_uid, kind, data, created_at) VALUES ('uid-1', 'status', '{"to":"done"}', ${at(10)})`)
-            db.close()
-          }
+      sqlite: await meddled({
+        opened: (path, real) => {
+          if (isTouched) return
+          isTouched = true
+          write(real, path, `INSERT INTO item_events (item_uid, kind, data, created_at) VALUES ('uid-1', 'status', '{"to":"done"}', ${at(10)})`)
         }
       })
     })
     t.db.botItem(1, botId(1), 'title', [[at(8), 'needs_you']])
     t.db.dbs.items.close()
     await t.look()
-    assert.deepEqual([isTouched, t.logs], [true, ['timeline-not-read items']])
-    await t.look()
-    assert.equal((await t.lines()).filter((line) => line.kind === 'wait').length, 1)
+    assert.deepEqual([isTouched, t.logs, (await t.lines()).filter((line) => line.kind === 'wait').length], [true, [], 1])
     Object.assign(t.db.dbs.items, { close: () => {} })
   })
+
+  test('nothing of a chat gets out while every reading of it is disturbed; what was at work is not lost', async () => {
+    let isBusy = false
+    let count = 0
+    const t = await make({ sqlite: await meddled({ opened: (path, real) => isBusy && path.endsWith('domain.db') && write(real, path, `INSERT INTO agent_session_records VALUES ('other-${++count}', '{}', NULL)`) }) })
+    t.db.chat(s1, space(1))
+    t.db.chat(s2, space(1))
+    t.db.turn(s2, { start: at(11, 30), end: null })
+    await t.look()
+    t.db.turn(s1, { start: at(9), end: at(9, 30) })
+    // While it worked, its workspace is deleted.
+    t.db.forget(s2)
+    t.db.dbs.chats.close()
+    isBusy = true
+    await t.look()
+    assert.deepEqual([await t.turns(), t.logs, count], [[], ['timeline-not-read turns', 'timeline-not-read terminals'], 2], 'tried twice, and given up for now')
+    isBusy = false
+    await t.look()
+    assert.deepEqual((await t.turns()).map(({ session, start, end }) => [session, start, end]).sort(), [[s1, at(9), at(9, 30)], [s2, at(11, 30), at(12, 1)]])
+    Object.assign(t.db.dbs.chats, { close: () => {} })
+  })
+
+  for (const [name, table] of [['chats', 'journal_chat_state WHERE'], ['items', 'item_events WHERE'], ['terminals', 'max(id) AS id FROM messages'], ['dispatches', 'question_threads']] as const) {
+    test(`${name}: SQLite says that the file is broken: read once more at once, and all of it comes`, async () => {
+      let broken = 1
+      const t = await make({
+        sqlite: await meddled({
+          asked: (sql) => {
+            if (!sql.includes(table) || broken-- <= 0) return
+            throw new Error('database disk image is malformed')
+          }
+        })
+      })
+      t.db.chat(s1, space(1))
+      t.db.turn(s1, { start: at(9), end: at(9, 30) })
+      t.db.terminal(s2, pathOf(space(1)), [[at(8), 'user'], [at(8, 5), 'assistant']])
+      t.db.dispatch('d1', { session: s1, creator: s3, workspace: space(1), out: at(9), back: at(9, 30) })
+      t.db.botItem(1, botId(1), 'title', [[at(8), 'needs_you'], [at(9), 'done']])
+      await t.look()
+      assert.deepEqual([broken < 0, t.logs, (await kindsOf(t)).sort()], [true, [], ['dispatch', 'turn', 'turn', 'wait']])
+      // And broken for good: said, and nothing half.
+      broken = 9
+      const [db, clock] = [t.db, t.clock]
+      const again = await make({ orca: db, now: clock.now, sqlite: await meddled({ asked: (sql) => { if (sql.includes(table)) throw new Error('database disk image is malformed') } }) })
+      await again.look()
+      assert.ok(again.logs.length > 0 && again.logs.every((code) => code.startsWith('timeline-not-read')), again.logs.join())
+    })
+  }
 
   test('a clock that jumps: no time is made up, no minute twice, and nothing is lost', async () => {
     const t = await make()
@@ -636,6 +809,175 @@ describe('private projects', () => {
     assert.deepEqual((await t.day()).sessions, [])
     await t.look()
     assert.ok(!JSON.stringify(await t.lines()).includes('secret-name'))
+  })
+})
+
+describe('two copies of the plugin, and about.json', () => {
+  const about = async (t: { folder: string }) => JSON.parse(await readFile(join(t.folder, 'about.json'), 'utf8')) as { private: string[]; toHide: string[]; since: number | null; used: string[]; sessions: Record<string, unknown> }
+
+  test('each makes a project private while the other one works: neither is lost, also while the files are tidied', async () => {
+    const t = await make()
+    for (const n of [1, 2]) {
+      t.db.chat(sessionId(n), space(n))
+      t.db.turn(sessionId(n), { start: at(9), end: at(9, 30) })
+    }
+    await t.look()
+    const other = await make({ orca: t.db, folder: t.folder, now: t.clock.now })
+    t.map.locked.set(OPEN, 'one')
+    other.map.locked.set(projectId(2), 'two')
+    await Promise.all([t.timeline.setLocked(t.map.known(), []), other.timeline.setLocked(other.map.known(), []), other.look(), t.look()])
+    await t.look()
+    const found = await about(t)
+    assert.deepEqual([OPEN, projectId(2), SECRET].map((key) => found.private.includes(key)), [true, true, true])
+    assert.deepEqual([found.toHide, (await t.lines()).filter((line) => line.kind === 'turn')], [[], []])
+    assert.ok([1, 2].every((n) => hashOf(sessionId(n)) in found.sessions))
+  })
+
+  test('one that cannot be read for a moment is not taken for a new one: nothing is read, written or shown until it can', async () => {
+    const t = await make()
+    t.db.chat(s1, space(5))
+    t.db.turn(s1, { start: at(9), end: at(9, 30) })
+    await t.look()
+    const before = await about(t)
+    const path = join(t.folder, 'about.json')
+    await chmod(path, 0)
+    t.db.chat(s2, space(1))
+    t.db.turn(s2, { start: at(10), end: at(10, 30) })
+    // As after a restart, when only this file knows what is private.
+    const again = await make({ orca: t.db, folder: t.folder, now: t.clock.now })
+    await t.timeline.stop()
+    await again.look()
+    await assert.rejects(again.day())
+    assert.deepEqual([again.logs, (await t.turns()).length], [['timeline-about-not-read'], 0])
+    await chmod(path, 0o600)
+    await again.look()
+    const now = await about(t)
+    assert.deepEqual([now.private, now.sessions, (await t.turns()).length], [before.private, before.sessions, 1])
+  })
+
+  const DAMAGED: [string, (good: string) => string][] = [['empty', () => ''], ['cut', (good) => good.slice(0, 25)], ['300 zero bytes', () => '\0'.repeat(300)], ['no object', () => '[]\n']]
+  for (const [name, broken] of DAMAGED) {
+    test(`damaged (${name}): it is set aside, a new one begins, and all that is private by the settings goes out of the files again`, async () => {
+      const t = await make()
+      for (const [session, n] of [[s1, 1], [s2, 2]] as const) {
+        t.db.chat(session, space(n), `name in ${n}`)
+        t.db.turn(session, { start: at(9), end: at(9, 30) })
+      }
+      await t.look()
+      const { since } = await about(t)
+      await t.timeline.stop()
+      const path = join(t.folder, 'about.json')
+      const bad = broken(await readFile(path, 'utf8'))
+      await writeFile(path, bad)
+      // Project 2 became private, and only the old file could have said that its lines are still there.
+      const again = await make({ orca: t.db, folder: t.folder, now: t.clock.now })
+      again.map.locked.set(projectId(2), 'two')
+      again.map.projects.delete(projectId(2))
+      // The settings are not read yet: nothing is written, not even for a page that asks.
+      again.map.isSure = false
+      const files = async () => Promise.all((await readdir(t.folder)).filter((each) => /json/.test(each)).sort().map(async (each) => [each, await readFile(join(t.folder, each), 'utf8')]))
+      const before = await files()
+      await again.look()
+      await assert.rejects(again.day())
+      assert.deepEqual([await files(), again.logs], [before, ['timeline-about-not-read']])
+
+      again.map.isSure = true
+      await again.look()
+      const now = await about(t)
+      assert.deepEqual([now.private.sort(), now.toHide, now.since], [[projectId(2), SECRET, botId(4)].sort(), [], since])
+      assert.equal(await readFile(`${path}.damaged`, 'utf8'), bad)
+      assert.deepEqual([(await t.turns()).map((line) => line.session), /in 2|"two"/.test(JSON.stringify(await t.lines()))], [[s1], false])
+      assert.deepEqual((await again.day()).sessions.map(({ key }) => key), [s1])
+      // And it goes on.
+      t.db.turn(s1, { start: at(12), end: at(12, 1) })
+      await again.look()
+      assert.deepEqual([(await t.turns()).length, again.logs], [2, ['timeline-about-not-read', 'timeline-about-damaged']])
+      assert.equal(await again.timeline.forget(), true)
+      assert.deepEqual((await readdir(join(t.folder, '..'))).includes('timeline'), false)
+    })
+  }
+
+  test('damaged while it runs: what another copy keeps private, and which sessions were private, is not forgotten', async () => {
+    const t = await make()
+    t.db.chat(s1, space(1), 'open name')
+    t.db.turn(s1, { start: at(9), end: at(9, 30) })
+    t.db.chat(s2, space(5), 'secret name')
+    t.db.turn(s2, { start: at(9), end: at(9, 30) })
+    const other = await make({ orca: t.db, folder: t.folder, now: t.clock.now })
+    await t.look()
+    other.map.locked.set(projectId(2), 'two')
+    await other.timeline.setLocked(other.map.known(), [])
+    await t.look()
+    const before = await about(t)
+    assert.ok(before.private.includes(projectId(2)))
+    // The one that does not write leaves it to the one that does.
+    await writeFile(join(t.folder, 'about.json'), '')
+    await assert.rejects(other.day())
+    assert.equal(await readFile(join(t.folder, 'about.json'), 'utf8'), '')
+    await t.look()
+    const now = await about(t)
+    assert.deepEqual([now.private.sort(), now.sessions, now.used], [before.private.sort(), before.sessions, [DAY]])
+    assert.equal(now.sessions[hashOf(s2)], null)
+  })
+
+  test('damaged, and the new one cannot be written, as on a full disk: nothing is lost by that, also over a restart', async () => {
+    const disk = { isFull: false }
+    const write: Append = async (path, text) => {
+      if (disk.isFull) throw new Error('ENOSPC')
+      await appendFile(path, text)
+    }
+    for (const isRestarted of [false, true]) {
+      const t = await make({ write })
+      const path = join(t.folder, 'about.json')
+      for (const n of [1, 2]) {
+        t.db.chat(sessionId(n), space(n), `name in ${n}`)
+        t.db.turn(sessionId(n), { start: at(9), end: at(9, 30) })
+      }
+      // Only the other copy keeps project 2 private.
+      const other = await make({ orca: t.db, folder: t.folder, now: t.clock.now })
+      other.map.locked.set(projectId(2), 'two')
+      await t.look()
+      await other.timeline.setLocked(other.map.known(), [])
+      await t.look()
+      const before = await about(t)
+      let one = t
+      if (isRestarted) {
+        await t.timeline.stop()
+        one = await make({ write, orca: t.db, folder: t.folder, now: t.clock.now })
+      }
+      await writeFile(path, 'cut')
+      disk.isFull = true
+      for (let n = 0; n < 5; n++) await one.look(60 * M)
+      assert.equal(await readFile(path, 'utf8'), 'cut')
+      assert.deepEqual((await readdir(t.folder)).filter((name) => /damaged|new/.test(name)), [])
+      disk.isFull = false
+      await one.look()
+      const now = await about(t)
+      assert.equal(now.since, before.since, `since, ${isRestarted ? 'restarted' : 'running'}`)
+      assert.equal(await readFile(`${path}.damaged`, 'utf8'), 'cut')
+      // What only the old file knew nobody has after a restart. This one still runs, and does.
+      if (isRestarted) continue
+      assert.deepEqual([now.private.sort(), now.sessions], [before.private.sort(), before.sessions])
+      assert.ok(!JSON.stringify(await t.lines()).includes('name in 2'))
+    }
+  })
+
+  test('old days half folded, then a project becomes private, then a restart: its name does not come back', async () => {
+    const t = await make()
+    const old = '2026-09-01'
+    const line = (project: string, projectName: string) => ({ v: 1, kind: 'turn', session: s1, bot: null, project, projectName, name: `name in ${projectName}`, start: at(9, 0, old), end: at(10, 0, old), exact: true, by: 'other' })
+    const text = `${JSON.stringify(line(projectId(2), 'two'))}\n`
+    await t.look()
+    await t.timeline.stop()
+    // Killed after folding.json was written, and before the days were.
+    await writeFile(join(t.folder, `${old}.jsonl`), text)
+    await writeFile(join(t.folder, 'folding.json'), JSON.stringify({ [old]: `${JSON.stringify({ v: 1, kind: 'sum', bot: null, project: projectId(2), work: 3_600_000, sessions: 1 })}\n` }))
+    const again = await make({ orca: t.db, folder: t.folder, now: t.clock.now })
+    again.map.locked.set(projectId(2), 'two')
+    again.map.projects.delete(projectId(2))
+    await again.look()
+    assert.deepEqual((await t.lines(old)).map((each) => each.kind), ['private'])
+    assert.ok(!(await readdir(t.folder)).includes('folding.json'))
   })
 })
 

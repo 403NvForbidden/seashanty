@@ -5,6 +5,7 @@ import { LABELS_ZH } from '../src/earlier.ts'
 import { MAX_MARKS } from '../src/model.ts'
 import type { AdjustInput, Settings, SnapshotAnswer } from '../src/protocol.ts'
 import { workspaceKeyOf } from '../src/read.ts'
+import { wordsIn } from '../src/ui/words.ts'
 import { PLUGIN_LABEL } from '../src/self.ts'
 import { LEAK, one, pane, projectId, type FakeSession, type FakeWorkspace } from './orca.ts'
 import { DEFAULTS } from '../src/worker.ts'
@@ -33,6 +34,9 @@ async function ready(world?: World) {
   }
   return { w, t: await start(w) }
 }
+
+/** The plain word is translated; a plugin with a name of its own keeps it. */
+const LABEL_ZH = LABELS_ZH[PLUGIN_LABEL] ?? PLUGIN_LABEL
 
 describe('the rhythm', () => {
   test('30 s with every page closed, 10 s with one open and with two', async () => {
@@ -124,6 +128,66 @@ describe('the rhythm', () => {
     await t.watch(121)
     assert.equal(lists(), 4)
     assert.equal(w.commands.filter((command) => command.startsWith('bot item list')).length, 12)
+  })
+
+  test('a new bot, whose home Orca shows at once: the list is asked for then, once, and is not called complete before', async () => {
+    const w = await fresh()
+    const [first, ...others] = w.bots
+    w.bots = []
+    w.rows = w.rows.filter((row) => !row.id.startsWith('folder:home-'))
+    const lists = () => w.commands.filter((command) => command === 'bot list --json').length
+    const t = await start(w)
+    await t.watch(15)
+    const before = lists()
+    assert.deepEqual([(await t.snapshot()).bots.length, (await t.snapshot()).botsStale], [0, false])
+    // The first try fails: until the next one the page must not say that there is none.
+    w.rows.push(w.row(homeId(1), 'folder', join(w.root, 'home-1')))
+    w.failing = 'bot'
+    await t.watch(12)
+    assert.deepEqual([lists() - before, (await t.snapshot()).bots.length, (await t.snapshot()).botsStale], [1, 0, true])
+    w.failing = null
+    w.bots = [first!]
+    await t.watch(60)
+    assert.deepEqual([(await t.snapshot()).bots.length, (await t.snapshot()).botsStale], [1, false])
+    // The next one, with the command in order but slow: as long as it runs, the list may be old.
+    const then = lists()
+    w.listTakes = 5_000
+    w.bots.push(others[0]!)
+    w.rows.push(w.row(homeId(2), 'folder', join(w.root, 'home-2')))
+    const seen: boolean[] = []
+    for (let n = 0; n < 20; n++) {
+      await t.watch(1)
+      const { bots, botsStale } = await t.snapshot()
+      if (bots.length === 1) seen.push(botsStale)
+      else assert.equal(botsStale, false)
+    }
+    assert.deepEqual([(await t.snapshot()).bots.length, seen.at(-1), lists() - then <= 2], [2, true, true])
+    w.listTakes = 0
+    // With everything closed it does not run for a new one.
+    await t.wait(90)
+    const now = lists()
+    w.rows.push(w.row(homeId(3), 'folder', join(w.root, 'home-3')))
+    await t.wait(300)
+    assert.equal(lists(), now)
+  })
+
+  test('with everything closed no bot command runs: not without a workspace, and not while Orca does not answer', async () => {
+    for (const change of [(w: World) => void (w.rows = []), (w: World) => void (w.failing = 'worktree')]) {
+      const w = await fresh()
+      w.spaces = []
+      change(w)
+      const t = await start(w)
+      w.commands = []
+      await t.wait(600)
+      assert.deepEqual([...new Set(w.commands)], ['worktree ps --limit 300 --json'])
+      assert.equal(w.commands.length, 20)
+      // Orca answers again, or there is something: what is missing is asked for once.
+      w.failing = null
+      w.spaces = one({ n: 1 })
+      await t.wait(120)
+      const lists = w.commands.filter((command) => command === 'bot list --json').length
+      assert.deepEqual([lists <= 1, (await t.snapshot()).status], [true, 'ok'])
+    }
   })
 
   test('after a sleep it reads at once and lights nothing old', async () => {
@@ -277,20 +341,67 @@ describe('answers', () => {
 describe('starts', () => {
   test('the status bar counts what nobody has looked at; looking clears only that bot, up to what was drawn', async () => {
     const { w, t } = await ready()
-    assert.equal(t.statusBar(), PLUGIN_LABEL)
+    assert.equal(t.statusBar(), `${PLUGIN_LABEL} · 1 needs you`)
     await t.watch(5)
     w.spaces[0]!.sessions!.push({ n: 11 })
     w.spaces[1]!.sessions!.push({ n: 12 })
     await t.watch(5)
-    assert.equal(t.statusBar(), `${PLUGIN_LABEL} · 2 new`)
+    assert.equal(t.statusBar(), `${PLUGIN_LABEL} · 1 needs you · 2 new`)
     const drawn = (await t.snapshot()).starts.lastId
     w.spaces[0]!.sessions!.push({ n: 13 })
     await t.watch(10)
-    assert.equal(t.statusBar(), `${PLUGIN_LABEL} · 3 new`)
+    assert.equal(t.statusBar(), `${PLUGIN_LABEL} · 1 needs you · 3 new`)
     await t.worker.request('viewed', { bot: botId(1), upTo: drawn })
     await t.settle()
-    assert.equal(t.statusBar(), `${PLUGIN_LABEL} · 2 new`)
+    assert.equal(t.statusBar(), `${PLUGIN_LABEL} · 1 needs you · 2 new`)
     assert.deepEqual((await t.hello()).lastViewed, { bot: botId(1) })
+  })
+
+  test('the status bar says first how many need you, and nothing more than its name when there is nothing', async () => {
+    const { w, t } = await ready()
+    await t.watch(5)
+    w.spaces[0]!.sessions!.push({ n: 11, state: 'blocked' })
+    await t.watch(10)
+    assert.equal(t.statusBar(), `${PLUGIN_LABEL} · 2 need you · 1 new`)
+    await t.hello('page', true, 'zh')
+    await t.settle()
+    assert.equal(t.statusBar(), `${LABEL_ZH} · 2 个停下等你 · 新开 1 个`)
+    // Nobody knows while Orca cannot be read.
+    w.failing = 'worktree'
+    await t.watch(10)
+    assert.equal(t.statusBar(), `${LABEL_ZH} · 新开 1 个`)
+    w.failing = null
+    for (const space of w.spaces) for (const session of space.sessions!) session.state = 'done'
+    await t.worker.request('viewed', { all: true, upTo: 9 })
+    await t.watch(10)
+    assert.equal(t.statusBar(), LABEL_ZH)
+  })
+
+  test('its hint says why Orca cannot be read, in the language of the pages', async () => {
+    const { w, t } = await ready()
+    const tip = () => (t.host.callsOf('statusBar.update').at(-1) as { tooltip: string }).tooltip
+    const usual = tip()
+    for (const language of ['en', 'zh'] as const) {
+      const { cannot } = wordsIn(language)
+      await t.hello('page', true, language)
+      for (const missing of ['no-orca', 'not-mac'] as const) {
+        w.missing = missing
+        w.commands = []
+        await t.watch(11)
+        assert.ok(tip().endsWith(cannot[missing].short), tip())
+        assert.deepEqual([w.commands, (await t.snapshot()).failure], [[], missing], 'nothing is started')
+        assert.ok(String(await t.worker.command('open')).endsWith(cannot[missing].short))
+      }
+      w.missing = null
+      w.failing = 'worktree'
+      await t.watch(11)
+      assert.ok(tip().endsWith(cannot.error.short), tip())
+      w.failing = null
+      await t.watch(11)
+    }
+    await t.hello('page', true, 'en')
+    await t.settle()
+    assert.equal(tip(), usual)
   })
 
   test('a restart keeps the marks and the view, and lights nothing', async () => {
@@ -306,7 +417,7 @@ describe('starts', () => {
     const again = await start(w)
     const snapshot = await again.snapshot()
     assert.deepEqual([snapshot.starts.unseen, snapshot.starts.discovered], [1, 1])
-    assert.equal(again.statusBar(), `${PLUGIN_LABEL} · 1 new`)
+    assert.equal(again.statusBar(), `${PLUGIN_LABEL} · 1 needs you · 1 new`)
     assert.deepEqual((await again.hello()).lastViewed, { bot: null })
   })
 
@@ -820,7 +931,7 @@ describe('settings', () => {
     await t.watch(5)
     w.spaces[2]!.sessions!.push({ n: 21, name: 'hush' })
     await t.watch(5)
-    assert.equal(t.statusBar(), `${PLUGIN_LABEL} · 1 new`)
+    assert.equal(t.statusBar(), `${PLUGIN_LABEL} · 1 needs you · 1 new`)
     const settings = await t.worker.request('setSettings', {
       patch: { privateProjects: [LOCKED, { key: projectId(2), name: 'what the page says' }] }
     })
@@ -829,7 +940,7 @@ describe('settings', () => {
     await t.settle()
     const project = (await t.snapshot()).projects.find((each) => each.key === projectId(2))
     assert.deepEqual(project, { private: true, key: projectId(2), name: 'project 2', pinned: false, hidden: false, sessions: 3, responsible: [] })
-    assert.equal(t.statusBar(), PLUGIN_LABEL)
+    assert.equal(t.statusBar(), `${PLUGIN_LABEL} · 1 needs you`)
     assert.ok(!JSON.stringify(w.storage.get('starts')).includes(sessionId(21)))
     assert.deepEqual((await t.worker.request('starts', { after: 0 })).events, [])
     assert.deepEqual(await t.worker.request('focus', { workspaceId: apiId(3) }), { kind: 'private', project: projectId(2) })
@@ -837,8 +948,6 @@ describe('settings', () => {
   })
 })
 
-/** The plain word is translated; a plugin with a name of its own keeps it. */
-const LABEL_ZH = LABELS_ZH[PLUGIN_LABEL] ?? PLUGIN_LABEL
 const FAILED_ZH = `${LABEL_ZH}${LABEL_ZH === PLUGIN_LABEL ? ' ' : ''}没有打开，请再试一次`
 describe('language', () => {
   const shown = (t: Awaited<ReturnType<typeof start>>) => t.host.callsOf('statusBar.update').at(-1) as { text: string; tooltip: string }
@@ -1038,7 +1147,7 @@ describe('a press', () => {
     w.failing = 'worktree'
     const calls = t.host.calls.length
     assert.deepEqual(await press(), { ok: false, why: 'failed' })
-    assert.ok(t.host.calls.slice(calls).every(({ method }) => method === 'storage.set'))
+    assert.ok(t.host.calls.slice(calls).every(({ method }) => method === 'storage.set' || method === 'statusBar.update'))
     w.failing = null
     w.spaces[1]!.sessions = []
     assert.deepEqual(await press(), { ok: false, why: 'gone' })

@@ -4,6 +4,8 @@
 // ---- From the three commands (read.ts) ----
 
 export type FailureReason =
+  | 'not-mac'
+  | 'no-orca'
   | 'timeout'
   | 'exit-code'
   | 'not-started'
@@ -39,6 +41,8 @@ export interface SessionRow {
   /** The main agent's own state as Orca wrote it; null when Orca gave none. */
   mainState: string | null
   monitoring: boolean
+  /** Its last turn ended with an error, as Orca says it. An older Orca does not. */
+  failed?: boolean
   stateStartedAt: number
 }
 
@@ -110,6 +114,11 @@ export interface StartState {
     /** Subtasks too, so one whose parent closes is not taken for a start. */
     sessionKeys: string[]
   } | null
+  /**
+   * After a restart: the baseline's sessions that no read has had since. Orca's first answers can come
+   * before it has its sessions again, one after the other, and each of them is an old one.
+   */
+  waiting: string[]
   /** A failed or incomplete read, or a restart, since the baseline: new sessions are only "found". */
   interrupted: boolean
   lastId: number
@@ -125,7 +134,7 @@ export interface StartState {
 
 // ---- Snapshot (what every surface draws) ----
 
-export type SessionState = 'stopped' | 'working' | 'watching' | 'done' | 'unknown'
+export type SessionState = 'stopped' | 'working' | 'watching' | 'failed' | 'done' | 'unknown'
 export type OwnerSource = 'orca' | 'manual'
 
 export interface SessionView {
@@ -163,7 +172,7 @@ export interface ProjectView {
   workspaces: { key: string; name: string; sessions: number }[]
   /** Two or more links make it a shared project. */
   links: LinkView[]
-  /** Never folded: stopped, just started, working, watching. */
+  /** Never folded: stopped, just started, failed, working, watching. */
   active: SessionView[]
   /** "N done" and "N unknown", newest first. */
   done: SessionView[]

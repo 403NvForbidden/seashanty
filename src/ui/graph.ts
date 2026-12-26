@@ -72,7 +72,7 @@ export interface Bot {
 export interface Edge {
   b: string
   p: string
-  /** Stopped, just started, working, watching, in this order. */
+  /** Stopped, just started, failed, working, watching, in this order. */
   list: Session[]
   done: Session[]
   unknown: Session[]
@@ -92,6 +92,7 @@ export interface Tally {
   busy: Count
   fresh: number
   watching: number
+  failed: number
   unknown: number
   /** Started and not looked at yet, whether or not it is still there. */
   unseen: number
@@ -109,7 +110,8 @@ export interface Here {
 }
 
 export interface Graph {
-  RAW: { owner: { name: string; needs_you_total: Count }; bots: Bot[]; projects: Project[]; sessions: Session[] }
+  /** `stopped`: how many sessions need the owner, of all bots and of none. `needs_you_total`: items. */
+  RAW: { owner: { name: string; needs_you_total: Count; stopped: Count }; bots: Bot[]; projects: Project[]; sessions: Session[] }
   D: {
     ses: Session[]
     edges: Edge[]
@@ -138,10 +140,11 @@ const KIND: Record<SessionState, Kind> = {
   stopped: 'stop',
   working: 'run',
   watching: 'watch',
+  failed: 'fail',
   done: 'done',
   unknown: 'unknown'
 }
-const LIVE: readonly Kind[] = ['stop', 'fresh', 'run', 'watch']
+const LIVE: readonly Kind[] = ['stop', 'fresh', 'fail', 'run', 'watch']
 export const isLive = (session: Session): boolean => LIVE.includes(session.kind)
 /** Only these three may keep an animation going. */
 const LOOPING: readonly Kind[] = ['stop', 'run', 'watch']
@@ -277,7 +280,7 @@ export function buildGraph(snapshot: Snapshot, view: View): Graph {
   const needs = bots.map((one) => one.needs_you)
   const total: Count = needs.includes('?') ? '?' : sum(needs, Number)
   return {
-    RAW: { owner: { name: words.you, needs_you_total: total }, bots, projects, sessions },
+    RAW: { owner: { name: words.you, needs_you_total: total, stopped: view.old ? '?' : sessions.filter((session) => session.kind === 'stop').length }, bots, projects, sessions },
     D,
     here,
     bot,
@@ -357,9 +360,9 @@ function whereIs(
 const isOf = (bot: string | null) => (session: Session) =>
   bot === null || (bot === words.loose ? session.bot === null : session.bot === bot)
 
-/** `bot`: a label, "No bot", or `null` for everything. `words.you`: only what waits for the owner. */
+/** `bot`: a label, "No bot", or `null` for everything. `words.you`: only what waits for the owner, items and sessions. */
 export function tally(graph: Graph, snapshot: Snapshot, old: boolean, bot: string | null): Tally {
-  if (bot === words.you) return { ...EMPTY, needs: graph.RAW.owner.needs_you_total }
+  if (bot === words.you) return { ...EMPTY, needs: graph.RAW.owner.needs_you_total, waiting: graph.RAW.owner.stopped }
   const mine = graph.D.ses.filter(isOf(bot))
   const count = (kind: Kind) => mine.filter((session) => session.kind === kind).length
   const fresh = count('fresh')
@@ -373,12 +376,13 @@ export function tally(graph: Graph, snapshot: Snapshot, old: boolean, bot: strin
     busy: known(count('run') + fresh),
     fresh,
     watching: count('watch'),
+    failed: count('fail'),
     unknown: count('unknown'),
     unseen: sum(groups, (group) => group?.unseenStarts.length ?? 0),
     total: mine.length
   }
 }
-const EMPTY: Tally = { needs: 0, waiting: 0, running: 0, busy: 0, fresh: 0, watching: 0, unknown: 0, unseen: 0, total: 0 }
+const EMPTY: Tally = { needs: 0, waiting: 0, running: 0, busy: 0, fresh: 0, watching: 0, failed: 0, unknown: 0, unseen: 0, total: 0 }
 
 const groupOf = (graph: Graph, snapshot: Snapshot, bot: string) =>
   bot === words.loose ? snapshot.unassigned : snapshot.bots.find((one) => one.id === graph.botId(bot))
@@ -407,7 +411,7 @@ export function slotsOf(graph: Graph, project: string, bot: string | null): Slot
   while (list.length < found.workspaces) list.push('')
   return list
 }
-const SLOT: Record<Kind, Slot> = { stop: 'stop', fresh: 'run', run: 'run', watch: '', unknown: '', done: '' }
+const SLOT: Record<Kind, Slot> = { stop: 'stop', fresh: 'run', run: 'run', fail: '', watch: '', unknown: '', done: '' }
 
 // ---- Order ----
 

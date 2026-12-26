@@ -13,6 +13,8 @@ import { chatsOf, inView, strands, tell, waitingOf, type Work } from './shown.ts
 /** Where the bot's line runs, its chats beside it, and the brackets. */
 const [TX, CX, BX, TEXT] = [70, 89, 98, 112]
 const THICK = 10
+/** So many that need the owner have a line with their name. */
+const STOPS = 4
 const CUT = 34
 
 interface Block {
@@ -72,9 +74,16 @@ export function drawSide(paint: Paint, id: string | null, project: string | null
   const lines = [...about.matchAll(/>([^<]+)</g)].reduce((all, [, say]) => all + Math.ceil(widthOf(say!, 12, 400) / (W - 28)) * 18, 0)
   const rest = chats.rest.sessions.length ? `<p class="tl-rest">${chats.rest.count === null ? T.byCount(T.restSay, null, T.len(chats.rest.work)) : T.sideRest(chats.rest.count)}</p>` : ''
   const tabs = day.detail === 'sums' ? '' : `<div class="tabs" role="group" aria-label="${T.range}">${RANGES.map((one) => `<button data-tl="range:${one}" data-key="tl-${one}" aria-pressed="${!shown.zoom && range === one}" aria-label="${T.ranges[one]}">${T.rangesShort[one]}</button>`).join('')}</div>`
-  const under = `${rest}${tabs}${about && `<div class="tl-key">${about}</div>`}`
-  const ends = live.length ? 52 : 8
-  const bottom = Math.max(top + 230, ctx.tall - ends - (rest ? 24 : 0) - (tabs ? 58 : 0) - (lines ? lines + 12 : 0) - 14)
+  // Those that need the owner by name, the others as signs at the end of the line.
+  const stops = live.filter((one) => one.kind === 'stop')
+  const calm = live.filter((one) => one.kind !== 'stop')
+  const isMany = stops.length > STOPS
+  const listed = stops.slice(0, isMany ? STOPS - 1 : STOPS)
+  const more = (left: number, cls: string) => `<button class="${cls}" data-full="${id === null ? '' : esc(bot)}" data-key="${cls}" aria-label="${T.sideMore(left)}" title="${T.sideMore(left)}">+${left}</button>`
+  const names = stops.length ? `<div class="sdx tl-stops">${listed.map((one) => S.dot(ctx, one, '', one.project)).join('')}${isMany ? more(stops.length - listed.length, 'tl-plus') : ''}</div>` : ''
+  const under = `${names}${rest}${tabs}${about && `<div class="tl-key">${about}</div>`}`
+  const ends = calm.length ? 52 : 8
+  const bottom = Math.max(top + 230, ctx.tall - ends - (names ? Math.min(stops.length, STOPS) * 34 + 8 : 0) - (rest ? 24 : 0) - (tabs ? 58 : 0) - (lines ? lines + 12 : 0) - 14)
 
   if (day.detail === 'sums') {
     const sums = day.sums.filter((one) => one.bot === id && (one.project === null || shown.projectLabel(one.project) !== null)).sort((a, b) => b.work - a.work)
@@ -149,7 +158,7 @@ export function drawSide(paint: Paint, id: string | null, project: string | null
     .map(({ burst, isChat }): Block => {
       const { count: n, names, more } = tell(burst, mine)
       const text = T.burstSessions(n, names, more && !names.at(-1)!.endsWith('…'))
-      return { burst, isChat, text, lines: Math.min(2, Math.ceil(widthOf(text, 12, 400) / width)), hasJobs: burst.out + burst.back > 0, isShown: true }
+      return { burst, isChat, text, lines: Math.min(2, Math.ceil(widthOf(text, 12, 400) / width)), hasJobs: burst.out + burst.back + burst.failed > 0, isShown: true }
     })
   // Too many for the height: first shorter words, then only the largest.
   const need = () => blocks.reduce((all, one) => all + (one.isShown ? highOf(one) : 0), 0)
@@ -171,7 +180,7 @@ export function drawSide(paint: Paint, id: string | null, project: string | null
     if (i < 0) continue
     const { project: name } = tell(burst, mine)
     const long = T.len(burst.work)
-    const body = isChat || name === null ? `<div>${T.withYou}</div>` : `<div class="p">${boxOf(ctx, name, 34, false)}<span>${esc(name)}</span></div><div class="w" style="-webkit-line-clamp:${one.lines}">${esc(one.text)}</div>${one.hasJobs ? `<div>${T.sideGiven(burst.out, burst.back)}</div>` : ''}`
+    const body = isChat || name === null ? `<div>${T.withYou}</div>` : `<div class="p">${boxOf(ctx, name, 34, false)}<span>${esc(name)}</span></div><div class="w" style="-webkit-line-clamp:${one.lines}">${esc(one.text)}</div>${one.hasJobs ? `<div>${T.sideGiven(burst.out, burst.back, burst.failed)}</div>` : ''}`
     sheet.add(`<button class="tl-block" data-tl="zoom:${burst.a}:${burst.b}" data-key="z-${burst.a}" title="${T.zoomTo(hm(burst.a), hm(burst.b), long)}"><strong>${long}</strong><i>${T.fromTo(hm(burst.a), hm(burst.b))}</i>${body}</button>`, { x: TEXT, y: at[i]!, w: width })
     sheet.lines.push(`<path class="lead" d="M${BX} ${middle(one)}L${BX + 10} ${at[i]! + 10}"/>`)
   }
@@ -179,15 +188,15 @@ export function drawSide(paint: Paint, id: string | null, project: string | null
 
   // ---- What goes on now ----
   const places = Math.floor((W - 62) / 44)
-  const some = live.slice(0, live.length > places ? places - 1 : places)
+  const some = calm.slice(0, calm.length > places ? places - 1 : places)
   some.forEach((one, i) => {
     const x = 58 + i * 44
     const middleX = x + 19
     sheet.add(`<button class="tl-end${ctx.here?.ses?.id === one.id ? ' me' : ''}" ${S.attrs(ctx, one)}>${sign(ctx, one, 25)}</button>`, { x, y: y1 + 14, w: 38, h: 38 })
     if (isNow) sheet.lines.push(`<path class="tl-to" data-k="${one.kind}" d="M${TX} ${now}C${TX} ${y1 + 12} ${middleX} ${y1 + 2} ${middleX} ${y1 + 14}"/>`)
   })
-  const left = live.length - some.length
-  if (left) sheet.add(`<button class="tl-more" data-full="${id === null ? '' : esc(bot)}" data-key="tl-more" aria-label="${T.sideMore(left)}" title="${T.sideMore(left)}">+${left}</button>`, { x: 58 + some.length * 44, y: y1 + 14, w: 38, h: 38 })
+  const left = calm.length - some.length
+  if (left) sheet.add(more(left, 'tl-more'), { x: 58 + some.length * 44, y: y1 + 14, w: 38, h: 38 })
   if (isNow && live.some(({ kind }) => kind === 'run' || kind === 'fresh')) sheet.lines.push(runner(paint, TX, now))
   sheet.end(y1 + ends, under)
 }

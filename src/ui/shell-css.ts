@@ -7,7 +7,7 @@ export const shellCss = `
 :where(html:not([data-mode])){--bg:#f7f8fa;--panel:#fff;--ink:#191c21;--muted:#59606b;--hair:#d9dde3;color-scheme:light}
 :where(html.dark:not([data-mode])){--bg:#16181c;--panel:#1e2126;--ink:#eceef1;--muted:#a2a9b4;--hair:#353a42;color-scheme:dark}
 [data-mode=light]{color-scheme:light}[data-mode=dark]{color-scheme:dark}
-/* Red only for what waits; the amber --wait only for "N waiting" */
+/* Red only for what waits; the amber --wait only for "N for you" */
 :where([data-mode=light]){--stop:#d1242f}:where([data-mode=dark]){--stop:#ff6b6b}
 *,*::before,*::after{box-sizing:border-box}
 html{background:var(--bg);scrollbar-gutter:auto}
@@ -69,6 +69,16 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/20px var(--font);f
 .ov-pick button:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
 .ov-pick img{background:var(--panel);width:30px;height:30px;border-radius:50%;flex:none}
 
+/* The other bots of a project, folded */
+#stage .ov-crew{font-size:12px;line-height:18px;white-space:nowrap}
+#stage .ov-crew>button{display:inline-flex;align-items:center;gap:4px;min-height:24px;margin:-3px 0;border-radius:4px;font-size:12px;line-height:18px;font-weight:400;color:var(--muted);text-align:left}
+#stage .ov-crew>button:hover{color:var(--ink)}.ov-crew>[aria-expanded=true]>svg{transform:rotate(180deg)}
+#stage .ov-crew>div{display:grid;justify-items:start;padding-top:4px}
+#stage .ov-crew>div>button{display:flex;align-items:center;gap:7px;height:28px;min-height:0;max-width:150px;padding:0 8px 0 0;border-radius:14px;font-size:13px;line-height:18px;font-weight:400;color:var(--ink);text-align:left}
+#stage .ov-crew>div>button:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.ov-crew>div>button>span:last-child{overflow:hidden;text-overflow:ellipsis}
+@media (max-width:640px){#stage .ov-crew>button{min-height:44px;margin:-10px 0}#stage .ov-crew>div>button{height:44px}}
+
 /* The settings */
 .ov-pop{position:fixed;z-index:50;width:304px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:12px;border:1px solid var(--hair);border-radius:8px;background:var(--panel);color:var(--ink);box-shadow:0 6px 24px rgb(0 0 0/.16)}
 .ov-g+.ov-g{margin-top:12px}
@@ -98,6 +108,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/20px var(--font);f
 .ov-menu button[aria-checked=true]{font-weight:600}.ov-menu button[aria-checked=true]::after{content:"";margin-left:auto;width:6px;height:10px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-2px)}
 .ov-menu img{background:var(--panel);width:20px;height:20px;border-radius:50%}.ov-menu hr{border:0;border-top:1px solid var(--hair);margin:6px 0}
 .ov-menu button>span[role=img]{display:grid;flex:none;color:var(--muted)}
+#stage .ov-full{justify-self:center;margin-top:10px;min-height:32px;padding:0 14px;border:1px solid var(--muted);border-radius:6px;background:var(--panel);color:var(--ink);font-size:13px;font-weight:600}#stage .ov-full:hover{border-color:var(--ink)}
 #stage .ov-hang{display:inline-flex;align-items:center;justify-content:center;width:max-content;min-height:32px;margin:10px 0 0;padding:0 14px;border:1px solid var(--muted);border-radius:6px;background:var(--panel);color:var(--ink);font-size:13px;line-height:18px;font-weight:600}
 #stage .ov-hang:hover{border-color:var(--ink)}
 #ov-more{position:fixed;z-index:40;width:24px;height:24px;display:grid;place-items:center;border-radius:5px;background:var(--panel);color:var(--ink);box-shadow:0 0 0 1px var(--hair)}

@@ -9,9 +9,9 @@ import { hashOf } from '../read.ts'
 import type { SourceName, TimelineDay } from '../protocol.ts'
 import { buildDay, type OpenDispatch, type OpenWait, type RunningTurn } from './day.ts'
 import { boundsOf, dayOf, daysOf, isTime, moveDay, VERSION, type Line, type SpanLine, type TurnLine, type WaitLine } from './lines.ts'
-import { OrcaTimes, type Dispatch, type Turn, type Wait, type Work } from './orca.ts'
+import { isWhole, OrcaTimes, type Dispatch, type Turn, type Wait, type Work } from './orca.ts'
 import type { Sqlite } from './sqlite.ts'
-import { Store, usedOn, type Append } from './store.ts'
+import { Damaged, nearTo, Store, usedOn, type About, type Append } from './store.ts'
 
 /** The regular look. Nobody has to be there for it. */
 export const LOOK_MS = 60_000
@@ -24,6 +24,8 @@ const SOURCES: readonly SourceName[] = ['turns', 'terminals', 'dispatches', 'ite
 
 /** What the map knows, by Orca's own ids. */
 export interface Known {
+  /** The settings, the map and the homes were all read: what is private is all in here. */
+  isSure: boolean
   /**
    * What a workspace is, from Orca's id for it, also of one that is gone. `null`: not known, or neither a
    * project's nor a bot's.
@@ -44,6 +46,8 @@ export interface Known {
   lockedBots: ReadonlyMap<string, string>
   /** Bots that are responsible for a private project among others: the titles of their items stay hidden. */
   discreet: ReadonlySet<string>
+  /** By private project: the bots that have a session or a workspace in it now. */
+  near: ReadonlyMap<string, ReadonlySet<string>>
   /** By session, of those in Orca now, without the private ones. */
   sessions: ReadonlyMap<string, { name: string; agent: string; bot: string | null }>
   /** The owner's word on whose a session is. */
@@ -188,6 +192,7 @@ export class Timeline {
     this.running = { turns: [], dispatches: [], waits: [] }
     this.hidden.clear()
     this.latest.clear()
+    this.nearNow.clear()
     this.watched.clear()
     this.unwatched = []
     this.orca = null
@@ -262,6 +267,8 @@ export class Timeline {
       this.startOver()
       this.stamp()
     }
+    // Nobody can say what is private: nothing is even read then.
+    if (!(await this.about(known, isWriter === true).then(() => true, () => false))) return this.say('prepare', 'timeline-about-not-read')
     const isReady = await this.tidy(known, isWriter === true).then(() => true, () => false)
     this.say('prepare', isReady ? null : 'timeline-not-tidied')
 
@@ -318,41 +325,90 @@ export class Timeline {
     const at = this.deps.now()
     const off = this.off()
     // Without the turns, the map stands in. When it does not read either, nobody looked.
-    const isRead = orca.states.turns.state === 'ok' || (orca.states.turns.state === 'changed' && at - this.lastWatch.at <= 2 * this.lastWatch.wait)
+    const isRead = isWhole(orca.states.turns) || (orca.states.turns.state === 'changed' && at - this.lastWatch.at <= 2 * this.lastWatch.wait)
     if (isWriter && isRead) this.queue(dayOf(at), { v: VERSION, kind: 'read', at, ...(off.length > 0 ? { off } : {}) })
     if (isWriter) await this.write(at)
   }
-  private off = (): SourceName[] => (this.orca ? SOURCES.filter((name) => this.orca!.states[name].state !== 'ok') : [...SOURCES])
+  private off = (): SourceName[] => (this.orca ? SOURCES.filter((name) => !isWhole(this.orca!.states[name])) : [...SOURCES])
+
+  /**
+   * about.json, or a new one when it is damaged. What it said is lost, so everything that is private by the settings
+   * goes out of the files as if it had just become so, with what this one still knows of the old file.
+   */
+  private async about(known: Known, isWriter: boolean): Promise<About> {
+    try {
+      return await this.store.about()
+    } catch (error) {
+      if (!(error instanceof Damaged) || !isWriter || !known.isSure) throw error
+      const secret = [...new Set([...this.recorded, ...known.locked.keys(), ...known.lockedBots.keys()])].filter((key) => !this.opened.has(key))
+      const about = await this.store.mend(this.sqlite!, {
+        private: secret, toHide: secret, sessions: Object.fromEntries(this.sessions), near: this.near, ...(this.keptSince === null ? {} : { since: this.keptSince })
+      })
+      this.deps.log('timeline-about-damaged')
+      // The day it runs on has to be noted again.
+      this.foldedOn = ''
+      return about
+    }
+  }
 
   /** What the files must be before anything is added. */
   private async tidy(known: Known, isWriter: boolean): Promise<void> {
-    const about = await this.store.about()
-    if (this.opened.size > 0) {
-      const isStill = (key: string) => known.locked.has(key) || known.lockedBots.has(key)
-      about.private = about.private.filter((key) => !this.opened.has(key) || isStill(key))
-      about.opened = [...new Set([...about.opened, ...this.opened])].filter((key) => !isStill(key))
-      await this.store.setAbout(about)
+    const sqlite = this.sqlite!
+    let about = await this.about(known, isWriter)
+    // Also when the rest fails: what another copy keeps private is private here at once.
+    this.keep(about)
+    const isStill = (key: string) => known.locked.has(key) || known.lockedBots.has(key)
+    const near = Object.fromEntries([...known.near].map(([key, bots]) => [key, [...bots]]))
+    const addedTo = (to: About) => [...known.locked.keys(), ...known.lockedBots.keys()].filter((key) => !to.private.includes(key))
+    // First what is private now, and only then the files: whoever is interrupted before the end begins again.
+    if (this.opened.size > 0 || addedTo(about).length > 0 || isNearNew(about, near)) {
+      about = await this.store.changeAbout(sqlite, (now) => {
+        const goes = (key: string) => this.opened.has(key) && !isStill(key)
+        const added = addedTo(now)
+        const [kept, toHide] = [now.private, now.toHide].map((list) => list.filter((key) => !goes(key))) as [string[], string[]]
+        return {
+          ...now, private: [...kept, ...added], toHide: [...new Set([...toHide, ...added])],
+          opened: [...new Set([...now.opened, ...this.opened])].filter((key) => !isStill(key)),
+          near: nearTo(Object.fromEntries(Object.entries(now.near).filter(([key]) => !goes(key))), near)
+        }
+      })
       this.opened.clear()
     }
-    this.keptSince = about.since
-    const added = [...known.locked.keys(), ...known.lockedBots.keys()].filter((key) => !about.private.includes(key))
-    this.recorded = new Set([...about.private, ...added])
+    this.keep(about)
     this.openedNow = new Set(about.opened)
-    for (const [hash, since] of Object.entries(about.sessions)) if (!this.sessions.has(hash)) this.sessions.set(hash, since)
-    const toHide = [...about.toHide, ...added]
-    if (toHide.length > 0) {
-      if (isWriter) await this.store.hide(new Set(toHide))
-      // Afterwards: whoever is interrupted before this begins again.
-      if (isWriter || added.length > 0) await this.store.setAbout({ ...about, private: [...this.recorded], toHide: isWriter ? [] : toHide })
+    for (const [hash, since] of Object.entries(about.sessions)) if (!this.sessions.has(hash) && !this.openSessions.has(hash)) this.sessions.set(hash, since)
+    if (!isWriter) return
+    await this.store.finishFold()
+    if (about.toHide.length > 0) {
+      const hidden = new Set(about.toHide)
+      const found = await this.store.hide(hidden)
+      // Another copy may have added something meanwhile: that stays.
+      this.keep(await this.store.changeAbout(sqlite, (now) => ({ ...now, toHide: now.toHide.filter((key) => !hidden.has(key)), near: nearTo(now.near, found) })))
     }
     const today = dayOf(this.deps.now())
-    if (!isWriter || this.foldedOn === today) return
+    if (this.foldedOn === today) return
+    await this.store.sweep(this.deps.now())
     // Switched off, no file says that Orca was used on this day.
-    const used = usedOn(about.used, today)
-    await this.store.setAbout({ ...(await this.store.about()), used })
+    const { used } = await this.store.changeAbout(sqlite, (now) => ({ ...now, used: usedOn(now.used, today) }))
     await this.store.fold(moveDay(today, -this.options.days), today, used, this.ownerOf)
     this.foldedOn = today
   }
+  private keep({ since, private: all, near }: About): void {
+    this.keptSince = since
+    this.recorded = new Set(all)
+    this.near = near
+  }
+  /** See `About.near`. With what Orca says of work that was handed out: `null` when its project is not known any more. */
+  private near: About['near'] = {}
+  private readonly nearNow = new Map<string | null, Set<string>>()
+  private noteNear(key: string | null, bot: string | null): void {
+    if (bot !== null) this.nearNow.set(key, (this.nearNow.get(key) ?? new Set()).add(bot))
+  }
+  /** Whether what this bot asks on its own may be about a private project. */
+  private isNear = (bot: string): boolean =>
+    this.nearNow.get(null)?.has(bot) === true ||
+    [...Object.entries(this.near), ...[...this.nearNow].map(([key, bots]) => [key ?? '', [...bots]] as const), ...[...(this.known?.near ?? [])].map(([key, bots]) => [key, [...bots]] as const)]
+      .some(([key, bots]) => bots.includes(bot) && this.isLocked(key))
   /** Switched off, and still: private projects go out of the files, and old days are summed up. */
   private tidyOnly(known: Known): Promise<void> {
     return this.inTurn(async () => {
@@ -378,11 +434,15 @@ export class Timeline {
   private async write(at: number): Promise<void> {
     try {
       // First: what is written below has to be right after a restart too.
-      const about = await this.store.about()
-      if (this.keptSince === null || this.isSessionNew || this.isOpenedDone) {
-        this.keptSince = about.since ?? at
-        await this.store.setAbout({ ...about, since: this.keptSince, opened: this.isOpenedDone ? [] : about.opened, sessions: Object.fromEntries(this.sessions) })
+      const near = Object.fromEntries([...this.nearNow].flatMap(([key, bots]) => (key !== null && this.isLocked(key) ? [[key, [...bots]]] : [])))
+      if (this.keptSince === null || this.isSessionNew || this.isOpenedDone || isNearNew(await this.store.about(), near)) {
+        this.keep(await this.store.changeAbout(this.sqlite!, (now) => {
+          const sessions = { ...now.sessions, ...Object.fromEntries(this.sessions) }
+          for (const hash of this.openSessions) delete sessions[hash]
+          return { ...now, since: now.since ?? at, opened: this.isOpenedDone ? now.opened.filter((key) => !this.openedDone.has(key)) : now.opened, sessions, near: nearTo(now.near, near) }
+        }))
         this.isSessionNew = this.isOpenedDone = false
+        this.openSessions.clear()
       }
       for (const [day, items] of this.toDrop) {
         await this.store.dropWaits(day, items)
@@ -452,29 +512,42 @@ export class Timeline {
   /** See `About.sessions`. */
   private readonly sessions = new Map<string, number | null>()
   private isSessionNew = false
+  /** Those to take out of about.json. */
+  private readonly openSessions = new Set<string>()
   private setSession(hash: string, since: number | null | undefined): void {
     if (this.sessions.get(hash) === since && this.sessions.has(hash)) return
-    if (since === undefined) this.sessions.delete(hash)
-    else this.sessions.set(hash, since)
+    if (since === undefined) {
+      this.sessions.delete(hash)
+      this.openSessions.add(hash)
+    } else {
+      this.sessions.set(hash, since)
+      this.openSessions.delete(hash)
+    }
     this.isSessionNew = true
   }
   /** Open again by the owner's choice: then its sessions did not move, and all their times count. */
   private openedNow: ReadonlySet<string> = new Set()
   private isOpenedDone = false
+  private openedDone: ReadonlySet<string> = new Set()
   /** Notes which chats are private, and which are not any more. */
   private followChats(orca: OrcaTimes): void {
-    if (orca.states.turns.state !== 'ok') return
+    if (!isWhole(orca.states.turns)) return
     for (const [session, workspace] of orca.chatPlaces()) {
       const key = this.keyOf(workspace)
       if (key === null) continue
       const hash = hashOf(session)
-      if (this.isSecretPlace(workspace)) this.setSession(hash, null)
+      if (this.isSecretPlace(workspace)) {
+        this.setSession(hash, null)
+        const maker = orca.makerOf(workspace)
+        if (maker !== undefined) this.noteNear(key, this.homeOf(maker))
+      }
       else if (this.openedNow.has(key)) this.setSession(hash, undefined)
       // It moved, some time after the last look.
       else if (this.sessions.get(hash) === null) this.setSession(hash, this.deps.now())
     }
-    if (this.openedNow.size > 0 && orca.states.terminals.state === 'ok') {
+    if (this.openedNow.size > 0 && isWhole(orca.states.terminals)) {
       this.isOpenedDone = true
+      this.openedDone = this.openedNow
       this.openedNow = new Set()
     }
   }
@@ -518,7 +591,7 @@ export class Timeline {
     const chat = session === null ? undefined : this.orca?.workspaceOfChat(session)
     const onMap = session === null || chat !== undefined ? null : (this.known?.workspaceOf(session) ?? null)
     if ([chat, onMap, workspace].some(this.isSecretPlace) || (session !== null && this.wasSecret(session, start))) return 'private'
-    if (session !== null && chat === undefined && this.orca?.states.turns.state !== 'ok') return 'unknown'
+    if (session !== null && chat === undefined && !(this.orca && isWhole(this.orca.states.turns))) return 'unknown'
     const at = chat ?? onMap ?? workspace
     return (at === null ? null : this.known?.placeOf(at)) ?? 'unknown'
   }
@@ -569,8 +642,12 @@ export class Timeline {
     const { id, session, creator, start, ok, again, asks } = dispatch
     const place = this.placeOfWork(dispatch)
     if (place === 'unknown') return undefined
-    if (place === 'private') return null
     const from = creator === null ? undefined : this.orca?.workspaceOfChat(creator)
+    if (place === 'private') {
+      const at = [session === null ? null : this.orca?.workspaceOfChat(session), session === null ? null : this.known?.workspaceOf(session), dispatch.workspace].find(this.isSecretPlace)
+      this.noteNear(this.keyOf(at), from === undefined ? null : this.homeOf(from))
+      return null
+    }
     return {
       v: VERSION, kind: 'dispatch', id, session, project: place.project, ...(place.project === null && place.bot ? { home: place.bot } : {}),
       bot: this.openBot(from === undefined ? null : this.homeOf(from)), start, ok, again, ...(asks.length > 0 ? { asks } : {})
@@ -679,7 +756,9 @@ export class Timeline {
     return this.inTurn(async () => {
       if (!(await this.store.exists())) return
       this.sqlite ??= await this.deps.sqlite()
-      const isWriter = this.sqlite ? await this.store.hold(this.sqlite) : false
+      // Without it nothing was ever kept here.
+      if (!this.sqlite) return
+      const isWriter = await this.store.hold(this.sqlite)
       try {
         await this.tidy(known, isWriter)
       } finally {
@@ -720,7 +799,9 @@ export class Timeline {
       const made = buildDay(input)
       if (made.waiting.items.length === 0 || !this.orca) return made
       const open = made.waiting.items.filter(({ bot }) => !known.discreet.has(bot))
-      const shown = open.flatMap(({ item }) => (typeof this.workPlaces(item) === 'string' ? [] : [item]))
+      // Without any work to go by, only who asks can say whether it may be about a private project.
+      const isOpen = (places: ReturnType<Timeline['workPlaces']>, bot: string) => typeof places !== 'string' && (places.length > 0 || !this.isNear(bot))
+      const shown = open.flatMap(({ item, bot }) => (isOpen(this.workPlaces(item), bot) ? [item] : []))
       const titles = await this.titlesOf(this.orca, shown, day !== today)
       for (const item of made.waiting.items) item.title = titleFrom(titles.get(item.item))
       return made
@@ -747,6 +828,7 @@ export class Timeline {
   }
 }
 
+const isNearNew = (about: About, near: About['near']): boolean => Object.entries(near).some(([key, bots]) => bots.some((bot) => !about.near[key]?.includes(bot)))
 const watchedTurn = (session: string, { workspace, start }: { workspace: string; start: number }, end: number | null): Turn => ({
   session, workspace, start, end, exact: false, by: 'other', waits: [], messages: {}
 })

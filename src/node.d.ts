@@ -26,6 +26,10 @@ declare module 'node:fs' {
 declare const process: {
   readonly argv: readonly string[]
   readonly env: Record<string, string | undefined>
+  readonly platform: string
+  readonly execArgv: readonly string[]
+  /** The program this runs in. */
+  readonly execPath: string
   /** Signal 0 only asks whether the process is there; it throws when it is not. */
   kill(pid: number, signal: 0): boolean
   readonly stdout: { write(text: string): unknown }

@@ -1,7 +1,7 @@
 // Every word on screen in English: the same list as words-zh.ts, or the type checker fails. The same
 // word for the same thing everywhere: bot, project, session, workspace; "needs you" for a session that
-// stopped, "waiting for you" for an item a bot left to the owner, and only "waiting" beside a picture, where
-// there is no room.
+// stopped, "for you" for an item a bot left to the owner. Never "waiting" for those: in Orca that is an item that
+// waits for something else, such as a review.
 import type { AdjustOp } from '../protocol.ts'
 import { isAtLeast, tag, type Count } from './word-parts.ts'
 import type { Words } from './words-zh.ts'
@@ -34,6 +34,7 @@ export const en: Words = {
   comma: ', ',
   colon: ': ',
   semi: '; ',
+  gap: ' ',
   and: ', ',
 
   // ---- Things and states ----
@@ -43,7 +44,7 @@ export const en: Words = {
   project: 'Project',
   projects: 'Project workspaces',
   agentSessions: 'Agent sessions',
-  state: { stop: 'Needs you', fresh: 'Just started', run: 'Working', watch: 'Watching', unknown: 'Unknown', done: 'Done' },
+  state: { stop: 'Needs you', fresh: 'Just started', fail: 'Failed', run: 'Working', watch: 'Watching', unknown: 'Unknown', done: 'Done' },
   agent: (kind) => (Object.hasOwn(agents, kind) ? agents[kind]! : kind || 'Agent'),
   privateProject: 'Private project',
   locked: 'private',
@@ -69,9 +70,9 @@ export const en: Words = {
   watching: (n) => `${num(n)} watching`,
   stopped: (n) => counted(n, 'needs you', 'need you'),
   halted: (n) => counted(n, 'needs you', 'need you'),
-  decide: (n) => `${n} ${n === 1 ? 'item' : 'items'} waiting for you`,
-  waiting: (n, rest) => `${n}${tag(rest, ' waiting')}`,
-  waitingAll: (n) => `${n} waiting`,
+  decide: (n) => `${n} ${n === 1 ? 'item' : 'items'} for you`,
+  waiting: (n, rest) => `${n}${tag(rest, ' for you')}`,
+  waitingAll: (n) => `${n} for you`,
   boxSay: (all, stopped, running) =>
     counted(all, 'workspace') +
     (stopped ? `, ${stopped} with a session that needs you` : '') +
@@ -108,8 +109,7 @@ export const en: Words = {
   nothingWaits: 'Nothing needs you now',
   allDone: 'All done now',
   botsRunning: (n) => (n ? `${counted(n, 'bot session')} working now` : 'No bot session is working now'),
-  also: 'Also',
-  alsoIn: 'also here',
+  moreBots: (n) => exactly(n, 'more bot'),
   alsoHere: (name) => `Also in this project: ${name}`,
   look: (name) => `Show ${name}`,
   fold: 'Collapse',
@@ -117,10 +117,11 @@ export const en: Words = {
   titleBot: (name, projects, sessions) =>
     projects ? `${name}: ${counted(sessions, 'session')} in ${exactly(projects, 'project')}` : `${name} has no project yet`,
   titleDuty: (name, projects) => `${name} is responsible for ${exactly(projects, 'project')}`,
-  titleLoose: (projects, sessions) => `${counted(sessions, 'session')} with no bot, in ${exactly(projects, 'project')}`,
+  titleLoose: (projects, sessions, isAll) =>
+    projects ? `${counted(sessions, 'session')} with no bot, in ${exactly(projects, 'project')}` : isAll ? 'Every session belongs to a bot' : 'No session without a bot to show',
 
   // ---- All bots ----
-  titleAll: (bots, projects, shared) => `${exactly(bots, 'bot')}, ${exactly(projects, 'project')}, ${shared} shared`,
+  titleAll: (bots, projects, shared) => `${bots ? `${exactly(bots, 'bot')}, ` : ''}${exactly(projects, 'project')}${shared ? `, ${shared} shared` : ''}`,
   idleBots: 'Bots with no project yet',
   looseProjects: 'Projects with no bot',
   idleHere: (n) => (n === 1 ? 'This one has no project yet' : `These ${n} have no project yet`),
@@ -153,7 +154,7 @@ export const en: Words = {
   tabAll: 'All bots',
   settings: 'Settings',
   more: 'More',
-  moreKey: 'More (Shift+F10)',
+  moreKey: 'More (M or Shift+F10)',
   openBot: 'Open this bot',
   fullPage: 'Open the full page',
   moreRight: (n) => (n ? `More to the right, ${n} ${n === 1 ? 'needs' : 'need'} you →` : 'More to the right →'),
@@ -161,10 +162,16 @@ export const en: Words = {
 
   // ---- When something is missing ----
   loading: 'Loading',
-  failed: 'Cannot read Orca’s data',
-  failedHint: 'It tries again by itself in a few seconds.',
-  unreadable: 'Cannot understand Orca’s data',
-  unreadableHint: 'An Orca update changed the format, and this version does not know it yet. So nothing is drawn.',
+  cannot: {
+    'not-mac': { title: 'Mac only', hint: 'This plugin can read Orca only on a Mac. Here it runs nothing.', short: 'Mac only' },
+    'no-orca': { title: 'Orca was not found', hint: 'Orca has to be in an Applications folder: /Applications, or the one in your home folder. Put it there, then start Orca again.', short: 'Orca is not in an Applications folder' },
+    late: { title: 'Cannot read Orca’s data', hint: 'Orca took too long to answer.', short: 'Orca took too long to answer' },
+    error: { title: 'Cannot read Orca’s data', hint: 'Orca answered with an error.', short: 'Orca answered with an error' },
+    'not-started': { title: 'Cannot read Orca’s data', hint: 'Orca’s command did not start.', short: 'Orca’s command did not start' },
+    changed: { title: 'Cannot understand Orca’s data', hint: 'An Orca update changed the format, and this version does not know it yet. So nothing is drawn. Please update this plugin.', short: 'Orca’s data has a new format' },
+    silent: { title: 'Cannot read Orca’s data', hint: 'The plugin does not answer.', short: 'The plugin does not answer' }
+  },
+  again: 'It tries again by itself in a few seconds.',
   notStored: 'Cannot read what was saved, so nothing is drawn',
   notStoredHint: 'It also says which projects are private. Nothing is drawn until it can be read, so that none of them shows. It keeps trying by itself.',
   reset: 'Start over',
@@ -173,9 +180,9 @@ export const en: Words = {
   resetAdjustments: ' Which bot a session belongs to, hidden and pinned projects, and what bots are responsible for will be gone.',
   resetYes: 'Erase',
   empty: 'No bots and no projects yet',
-  emptyHint: 'Create a bot in Orca, or open a session in a project. Then you see here which bot works in which project, with how many sessions, and what needs you.',
+  emptyHint: 'Start an agent in a project, and it shows here.',
   emptyAll: 'No projects yet',
-  emptyAllHint: 'Open a session in a project, and its line shows here.',
+  emptyAllHint: 'Start an agent in a project, and it shows here.',
   noBots: 'No bots yet, so all sessions are here',
   partial: 'Not everything was read: 3+ means at least 3',
   botsOld: 'The list of bots may be out of date',
@@ -268,8 +275,10 @@ export const en: Words = {
     nowAt: (time) => `Now ${time}`,
     titleAll: (when, projects, work) => `${when ? `${when}: ` : ''}${work} of work in ${exactly(projects, 'project')}`,
     titleBot: (when, bot, projects, work) => `${when ? `${when}: ` : ''}${bot} worked ${work} in ${exactly(projects, 'project')}`,
+    titleLoose: (when, projects, work) => `${when ? `${when}: ` : ''}sessions with no bot worked ${work} in ${exactly(projects, 'project')}`,
     titleNone: (when) => `${when}: no work in projects`,
     titleBotNone: (when, bot) => `${when}: ${bot} did no work in projects`,
+    titleLooseNone: (when) => `${when}: no session without a bot was at work`,
     titleSums: (when) => `${when}: only the totals are kept`,
     titleSession: (work, wait) => `This session worked ${work} and waited ${wait}`,
     titleSessionBlank: 'The hours of this session are not known',
@@ -283,7 +292,7 @@ export const en: Words = {
     sessionsAtOnce: (n, most) => `${exactly(n, 'session')}${most > 1 ? `, ${most} at once` : ''}`,
     lineOf: (bot, project, work, n) => `${bot} in ${project}: ${work}, ${exactly(n, 'session')}`,
     burstSessions: (n, names, more) => `${exactly(n, 'session')}${names.length ? `: ${names.join(', ')}${more ? '…' : ''}` : ''}`,
-    given: (out, back) => `${out} handed out, ${back} handed in`,
+    given: (out, back, failed) => `${out} handed out, ${back} handed in${failed ? `, ${failed} failed` : ''}`,
     zoomTo: (from, to, work) => `Zoom to ${from} to ${to}, ${work} of work`,
     ownChat: 'Its own chat',
     withYou: 'Chats with you',
@@ -329,7 +338,7 @@ export const en: Words = {
     keyAbout: 'Hollow: about, judged by the times of messages',
     before: 'Read from Orca afterwards: sessions deleted before that are missing',
     off: (names) => `Not read: ${names}. So the numbers are too low`,
-    sources: { turns: 'times of chats', terminals: 'times of agents in a terminal', dispatches: 'work handed out', items: 'items that wait for you' },
+    sources: { turns: 'times of chats', terminals: 'times of agents in a terminal', dispatches: 'work handed out', items: 'items for you' },
     notKept: 'No times are kept now. These are from before',
     empty: 'No times yet',
     emptyHint: 'When a session finishes a turn, its hours show here.',
@@ -345,11 +354,11 @@ export const en: Words = {
     waitsMost: (n) => (n ? `${n} at most` : 'nothing'),
     items: (n) => exactly(n, 'item'),
     until: (time) => `at ${time}`,
-    waitsSay: (n, most) => `Waiting for you: ${n} at the end, ${most} at most`,
+    waitsSay: (n, most) => `For you: ${n} at the end, ${most} at most`,
     oldest: 'Longest',
-    since: (from, long, open) => `since ${from}, ${open ? 'waiting' : 'waited'} ${long}`,
+    since: (from, long, open) => (open ? `since ${from}, ${long} so far` : `from ${from}, for ${long}`),
     ignoredSome: (n) => `${n} ignored`,
-    waitList: 'What waits for you',
+    waitList: 'Items for you',
     ignore: 'Ignore',
     ignoreOne: (title) => `Ignore “${title}”`,
     isIgnored: 'Ignored',
@@ -363,8 +372,8 @@ export const en: Words = {
     sideMore: (n) => `${exactly(n, 'more session')}, open the full page`,
     sideWaits: (n, long) => `${n} for you, longest ${long}`,
     sideRest: (n) => `${n} more between bots, or scheduled`,
-    sideGiven: (out, back) => `${out} out, ${back} in`,
-    sentBy: (bot) => `sent by ${bot}`,
+    sideGiven: (out, back, failed) => `${out} out, ${back} in${failed ? `, ${failed} failed` : ''}`,
+    sentBy: (_bot, shown) => `sent by ${shown}`,
     sentEarlier: 'handed out before this day',
     sentByNobody: 'nobody noted who opened it',
     works: 'At work',
@@ -402,8 +411,9 @@ export const en: Words = {
   },
 
   // ---- From the worker ----
-  statusBar: (label, unseen) => (unseen > 0 ? `${label} · ${unseen} new` : label),
-  statusBarTip: (name) => `${name}: which bot works in which project`,
+  statusBar: (label, needs, unseen) =>
+    [label, needs && counted(needs, 'needs you', 'need you'), unseen > 0 && `${unseen} new`].filter(Boolean).join(' · '),
+  statusBarTip: (name, _label, why) => `${name}: ${why || 'which bot works in which project'}`,
   pageFailed: (label) => `${label} did not open, please try again`,
   unknownBot: 'Unknown bot'
 }

@@ -4,6 +4,7 @@ import type { PluginRequests } from 'orca'
 import type { FocusAnswer, Settings, Surface as PageKind, Theme } from '../protocol.ts'
 import type { Snapshot } from '../types.ts'
 import { createAdjuster } from './adjust.ts'
+import { causeOf, mayPass, type Cause } from './cause.ts'
 import { patchFor } from './deep-sea.ts'
 import { all } from './dom.ts'
 import { foldKey, helpers, type Ctx, type Drawing, type LayoutDrawing, type Pick, type SideDrawing, type ThemeParts } from './drawing.ts'
@@ -13,7 +14,7 @@ import { botName, buildGraph, loopingCount, type Graph, type Surface, type View 
 import { inOrca } from './host.ts'
 import { Lights } from './lights.ts'
 import { connect, OLD_MS, type News } from './link.ts'
-import { esc, GEAR, LOCK, setBots } from './parts.ts'
+import { CREW, esc, GEAR, LOCK, setBots } from './parts.ts'
 import { timeCss } from './time/css.ts'
 import { secretBots } from './time/shown.ts'
 import { createTimes } from './time/times.ts'
@@ -27,6 +28,12 @@ const WIDTHS = [520, 640, 760, 900, 1100, 1280]
 
 /** `undefined`: moved, and the worker has not said yet where to. */
 export type Focus = FocusAnswer | undefined
+
+/** Nobody has one yet: then there is nothing to say about whose they are. */
+const isNone = ({ atLeast, projects }: Snapshot): boolean => !atLeast && projects.every((project) => project.sessions === 0)
+/** Whether every session is on the page of its bot or on that of "No bot": of a private project nobody says whose they are. */
+const isAllSeen = ({ atLeast, projects }: Snapshot): boolean =>
+  !atLeast && projects.every((project) => project.sessions === 0 || (!project.private && [...project.active, ...project.done, ...project.unknown].every(({ owner }) => owner !== null)))
 
 export interface Parts {
   kind: PageKind
@@ -71,6 +78,8 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
 
   const lights = new Lights()
   const open = new Set<string>()
+  /** The line of a project's other bots that was pressed last, and where in the picture it was. */
+  let held: { key: string; y: number; width: number } | null = null
   const faces = createFaces((id, code) => link.upload(id, code), () => {
     drawnData = ''
     drawIfChanged()
@@ -137,7 +146,7 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
       snapshot: link.snapshot, version: link.version, graph, surface,
       bot: kind === 'panel' ? (sideBot() ?? null) : link.snapshot ? chooseBot(link.snapshot) : null,
       project: focus?.kind === 'project' ? focus.project : null,
-      old: link.snapshot ? oldness(link.snapshot) : null,
+      old: link.snapshot ? oldSay(link.snapshot) : null,
       privates: link.unreadable || !link.settings ? '' : JSON.stringify([link.settings.privateProjects, link.snapshot?.projects.filter((project) => project.private).map(({ key, responsible }) => [key, responsible]), link.snapshot && [...secretBots(link.snapshot)]])
     })
   })
@@ -191,6 +200,12 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     const age = Date.now() - (snapshot.readAt ?? 0)
     if (snapshot.status !== 'stale' && !link.lost && age < OLD_MS) return null
     return words.old(Math.floor(age / 60_000))
+  }
+
+  /** The same, and why there is nothing newer. */
+  function oldSay(snapshot: Snapshot): string | null {
+    const old = oldness(snapshot)
+    return old && snapshot.status === 'stale' ? `${old}${words.colon}${words.cannot[causeOf(snapshot.failure)].short}` : old
   }
 
   /** Has a line in the picture: sessions in a project, or the owner made it responsible for one. */
@@ -338,6 +353,46 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     if (key && !inside) byKey(key)?.focus({ preventScroll: true })
   }
 
+  /** The lists of a project's other bots are for this visit only. `false`: none was open. */
+  function foldCrews(): boolean {
+    const crews = [...open].filter((key) => key.startsWith(`${CREW}|`))
+    for (const key of crews) open.delete(key)
+    held = null
+    return crews.length > 0
+  }
+  /** By Escape: back to the line that opened it. */
+  function closeCrews(): boolean {
+    if (surface !== 'one' || isTimeline()) return false
+    const line = document.activeElement?.closest('.ov-crew')?.querySelector<HTMLElement>('[data-old]')?.dataset.key
+    if (!foldCrews()) return false
+    draw()
+    byKey(line)?.focus({ preventScroll: true })
+    return true
+  }
+
+  /** Where it is in the picture, whatever is scrolled. */
+  const placeOf = (line: HTMLElement) => line.getBoundingClientRect().top - root.getBoundingClientRect().top
+  /**
+   * A tree that got taller finds another middle. The line that opened the list stays where it was pressed: else it
+   * slides away from under the pointer, and the press that should close it hits a bot. So its projects begin lower, and
+   * nothing else moves.
+   */
+  function holdLine(): void {
+    if (!held) return
+    const { key, y, width: was } = held
+    const projects = byKey(key)?.closest('section')?.parentElement
+    if (!projects || root.clientWidth !== was) return void (held = null)
+    const rest = () => y - placeOf(byKey(key)!)
+    if (rest() < -1) return void (frame.scrollTop -= rest())
+    const own = parseFloat(getComputedStyle(projects).paddingTop)
+    // Where the projects stand in the middle, half of what is added goes to the bottom: a few steps, then it is there.
+    for (let more = 0, n = 0; n < 16 && Math.abs(rest()) > 0.2; n++) {
+      more = Math.max(0, more + rest())
+      projects.style.paddingTop = `${own + more}px`
+      wire()
+    }
+  }
+
   function clearStage(): void {
     root.className = 'stage'
     root.removeAttribute('style')
@@ -362,6 +417,7 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     const viewKey = () => [surface, isTimeline() ? `timeline ${shown} ${timeline.page()}` : drawn.botId(drawn.bot), surface === 'all' && settings.layout, surface === 'side' && [settings.side, drawn.here?.project, drawn.here?.ses?.id]].join('|')
     const enter = viewKey() !== drawnView
     drawnView = viewKey()
+    if (enter) foldCrews()
     const motion = !old && motionChoice(settings) === 'on'
     const theme = themeOf(settings)
     const looping = isTimeline() ? Number(old === null && timeline.isLive()) : loopingCount(graph, surface, old !== null)
@@ -396,11 +452,12 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     const isOther = enter || viewKey() !== drawnView
     drawnView = viewKey()
     ;[scroller.scrollTop, frame.scrollTop, root.scrollLeft] = isOther ? [0, 0, 0] : at
+    holdLine()
     const wide = sideways()
     if (wide && !isOther) wide.scrollLeft = at[3]
     tellRight(true)
     document.documentElement.toggleAttribute('data-stale', old !== null)
-    root.title = surface === 'side' && old ? old : ''
+    root.title = surface === 'side' && old ? oldSay(snapshot)! : ''
     afterPaint()
   }
 
@@ -518,7 +575,9 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
 
   // ---- Words around the drawing ----
 
-  const say = (title: string, hint = '') => `<div class="ov-state"><h2>${title}</h2>${hint ? `<p>${hint}</p>` : ''}</div>`
+  const say = (title: string, hint = '', more = '') => `<div class="ov-state"><h2>${title}</h2>${hint ? `<p>${hint}</p>` : ''}${more}</div>`
+  /** From the sidebar: Orca shows it first to whoever has just installed the plugin. */
+  const toPage = () => (canChange ? `<button class="ov-full" data-full="" data-key="to-page">${words.fullPage}</button>` : '')
 
   const button = (label: string, attributes: string) => `<button class="link" ${attributes}>${label}</button>`
   /** The second press empties it; the first only says what is lost. */
@@ -529,22 +588,30 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     return `<div class="ov-state">${ask}</div>`
   }
 
+  const sayCause = (cause: Cause) => say(words.cannot[cause].title, words.cannot[cause].hint + (mayPass(cause) ? words.gap + words.again : ''))
+
   /** Instead of a drawing, when there is nothing to draw. */
   function messageFor(snapshot: Snapshot | null, settings: Settings | null): string | null {
     if (link.unreadable) return sayReset()
-    if (!snapshot || !settings) return link.lost ? say(words.failed, words.failedHint) : say(words.loading)
+    if (!snapshot || !settings) return link.lost ? sayCause('silent') : say(words.loading)
     if (snapshot.status === 'loading') return say(words.loading)
-    if (snapshot.status === 'failed') return say(words.failed, words.failedHint)
-    if (snapshot.status === 'unreadable') return say(words.unreadable, words.unreadableHint)
-    if (!snapshot.bots.length && !snapshot.projects.length) return say(words.empty, words.emptyHint)
-    if (!isTimeline() && (surface === 'all' || (surface === 'one' && bot === undefined && !link.lastViewed)) && !snapshot.projects.length) return say(words.emptyAll, words.emptyAllHint)
-    if (surface !== 'side' || sideBot() !== undefined) return null
+    if (snapshot.status === 'failed' || snapshot.status === 'unreadable') return sayCause(causeOf(snapshot.failure))
+    if (!snapshot.bots.length && !snapshot.projects.length) return say(words.empty, words.emptyHint, surface === 'side' ? toPage() : '')
+    // A new Orca has a project of its own, without a session.
+    const isQuiet = snapshot.projects.every((project) => project.sessions === 0)
+    if (!isTimeline() && isQuiet && surface !== 'side' && !snapshot.bots.length) return say(words.noSessions, words.emptyAllHint)
+    if (!isTimeline() && (surface === 'all' || (surface === 'one' && !chooseBot(snapshot))) && !snapshot.projects.length) return say(words.emptyAll, words.emptyAllHint)
+    if (surface !== 'side') return null
+    // Somebody new is here: their workspace has nothing to draw.
+    const at = focus?.kind === 'project' && focus.bot === null ? focus.project : null
+    if (!isTimeline() && snapshot.projects.some((project) => !project.private && project.key === at && project.sessions === 0)) return say(words.noSessions, words.emptyAllHint, toPage())
+    if (sideBot() !== undefined) return null
     if (!focus) return say('')
-    if (!snapshot.bots.length) return say(words.here)
+    if (!snapshot.bots.length) return say(words.here, words.emptyAllHint, toPage())
     const bots = snapshot.bots.map(
       (one) => `<button data-choose="${esc(one.id)}" data-key="choose-${esc(one.id)}"><img src="${faces.of(one.id, botName(one)).full}" alt=""><span>${esc(botName(one))}</span></button>`
     )
-    return `<div class="ov-pick"><p>${words.pickOne}</p>${bots.join('')}</div>`
+    return `<div class="ov-pick"><p>${words.pickOne}</p>${bots.join('')}${toPage()}</div>`
   }
 
   function writeHead(): void {
@@ -574,7 +641,7 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     title.textContent = every
       ? words.titleAll(RAW.bots.length, RAW.projects.length, D.best.S.length)
       : graph.botId(graph.bot) === null
-        ? words.titleLoose(D.view.length, counts.total)
+        ? isNone(snapshot) ? words.noSessions : words.titleLoose(D.view.length, counts.total, isAllSeen(snapshot))
         : D.view.length && D.view.every((edge) => edge.thin)
           ? words.titleDuty(graph.bot, D.view.length)
           : words.titleBot(graph.bot, D.view.length, counts.total)
@@ -585,10 +652,11 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
       sub.innerHTML = `<span>${esc(words.only(picked.bot ?? picked.proj))}</span>${more}${button(words.showAll, 'data-clear data-key="clear"')}`
       return
     }
-    const old = oldness(snapshot)
+    const old = oldSay(snapshot)
     const states: [Count, string][] = [
       [counts.fresh, words.justStarted(counts.fresh)],
       [counts.waiting, `<b class="ov-stop">${words.stopped(counts.waiting)}</b>`],
+      [old ? 0 : counts.failed, words.folded(words.state.fail, counts.failed)],
       [counts.running, words.running(counts.running)],
       [old ? 0 : counts.watching, words.watching(counts.watching)],
       [old ? 0 : counts.unknown, words.folded(words.state.unknown, counts.unknown)]
@@ -596,7 +664,7 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     const now = states.filter(([n]) => n).map(([, text]) => text)
     sub.innerHTML = [
       old && `<span class="ov-old">${old}</span>`,
-      snapshot.bots.length ? '' : `<span>${words.noBots}</span>`,
+      snapshot.bots.length || snapshot.botsStale ? '' : `<span>${words.noBots}</span>`,
       now.length ? `<span>${now.join(words.comma)}</span>` : counts.total && !old ? `<span>${words.allDone}</span>` : '',
       !every && graph.botId(graph.bot) !== null ? openBot(graph.bot) : ''
     ]
@@ -763,6 +831,7 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     if (old !== undefined) {
       const fold = foldKey(old)
       if (!open.delete(fold)) open.add(fold)
+      if (fold.startsWith(`${CREW}|`)) held = [...open].some((one) => one.startsWith(`${CREW}|`)) ? { key: key!, y: placeOf(button), width: root.clientWidth } : null
       return draw()
     }
     if (clear !== undefined) return unpin()
@@ -770,13 +839,13 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
       timeline.reset()
       return go({ surface: tab })
     }
+    if (full !== undefined) return void openIt({ kind: 'page', bot: full && graph ? graph.botId(full) : null })
     if (!graph) return
     if (solo !== undefined) return go({ surface: 'one', bot: graph.botId(solo) })
     if (openBot !== undefined) {
       const id = graph.botId(openBot)
       return id === null ? undefined : void openIt({ kind: 'bot', key: id })
     }
-    if (full !== undefined) return void openIt({ kind: 'page', bot: full ? graph.botId(full) : null })
     if (surface !== 'all') return name === undefined ? undefined : go({ bot: graph.botId(name) })
     if (name) pick({ bot: name }, key)
     else if (proj) pick({ proj }, key)
@@ -798,7 +867,7 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       if (gear.isOpen()) gear.close(true)
-      else if (pin || !isTimeline() || !timeline.escape()) unpin()
+      else if (!closeCrews() && (pin || !isTimeline() || !timeline.escape())) unpin()
       return
     }
     if (!(event.target instanceof HTMLElement)) return

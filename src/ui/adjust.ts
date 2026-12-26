@@ -1,4 +1,4 @@
-// The owner's four adjustments (assign, hide, pin, responsible): the menu by right click, "⋯" or Shift+F10,
+// The owner's four adjustments (assign, hide, pin, responsible): the menu by right click, "⋯", M or Shift+F10,
 // for a bot without a project also by "Choose projects", and the line afterwards that takes it back. Only this picture changes, nothing in Orca.
 import type { AdjustOp } from '../protocol.ts'
 import { all } from './dom.ts'
@@ -41,12 +41,16 @@ export interface AdjusterHost {
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]>) =>
   document.body.appendChild(Object.assign(document.createElement(tag), props))
 
-const NAMED = '[data-sid],[data-proj],[data-p],[data-bot],[data-hang]'
+const NAMED = '[data-sid],[data-proj],[data-p],[data-bot],[data-hang],[data-menu]'
 /** Walks up from an element: which session, or else which project or bot. */
 function targetOf(from: EventTarget | null, graph: Graph | null): Target | null {
   if (!(from instanceof Element) || !graph || !from.closest('#stage,#key')) return null
   for (let at = from.closest<HTMLElement>(NAMED); at; at = at.parentElement?.closest<HTMLElement>(NAMED) ?? null) {
-    const { sid, proj, p, bot: label, hang } = at.dataset
+    // A line of the timeline is as wide as the day: `data-menu` says whose it is only for the menu, and "⋯" stays away.
+    const [, kind, of] = /^(bot|sid):(.*)$/s.exec(at.dataset.menu ?? '') ?? []
+    const { proj, p, hang } = at.dataset
+    const sid = kind === 'sid' ? of : at.dataset.sid
+    const label = kind === 'bot' ? of : at.dataset.bot
     const bot = sid === undefined && graph.RAW.bots.find((one) => one.name === (label ?? hang))
     if (bot) return { bot, session: null, element: at }
     const session = sid === undefined ? null : (graph.D.ses.find((one) => one.id === sid) ?? null)
@@ -68,6 +72,8 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
 
   let open: (Target & { back: HTMLElement; key: string | undefined }) | null = null
   let hovered: Target | null = null
+  /** Where the pointer was last. */
+  let pointer: { x: number; y: number } | null = null
   let moreTimer: ReturnType<typeof setTimeout> | undefined
   let toastTimer: ReturnType<typeof setTimeout> | undefined
   let takeBack: (() => void) | null = null
@@ -113,6 +119,9 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
     const was = open
     open = null
     if (back && was) (was.back.isConnected ? was.back : host.byKey(was.key))?.focus({ preventScroll: true })
+    // The pointer is where it was, and nothing tells of it again: "⋯" and its keys are for the same thing as before.
+    const under = pointer && was && hovered?.element === was.element ? pointedAt(document.elementFromPoint(pointer.x, pointer.y)) : null
+    if (under && under.element === hovered?.element) more.hidden = false
   }
 
   const isShown = (session: string | null, bot?: string) => {
@@ -216,6 +225,12 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
     } else void run(op, project.key, project.full, undefined, focus)
   }
 
+  /** What a key is for: that of "⋯" while it shows, else what has the focus. While somebody types it is a letter. */
+  const keyTarget = (): Target | null => {
+    const focused = document.activeElement
+    if (focused?.matches('input,textarea,select,[contenteditable]')) return null
+    return !more.hidden && hovered?.element.isConnected ? hovered : pointedAt(focused)
+  }
   const hideMore = () => {
     clearTimeout(moreTimer)
     moreTimer = setTimeout(() => (more.hidden = true), 200)
@@ -258,11 +273,13 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
   })
   // "⋯" shows beside what the pointer is on: a session's to its right, a project's in its corner, and
   // a bot's like the one it is as small as.
+  document.addEventListener('pointermove', (event) => void (pointer = { x: event.clientX, y: event.clientY }), true)
   document.addEventListener('pointerover', (event) => {
+    pointer = { x: event.clientX, y: event.clientY }
     if (!menu.hidden) return
     if (event.target instanceof Element && event.target.closest('#ov-more')) return clearTimeout(moreTimer)
     const target = pointedAt(event.target)
-    if (!target) return hideMore()
+    if (!target || target.element.dataset.menu !== undefined) return hideMore()
     clearTimeout(moreTimer)
     if (hovered?.element === target.element && !more.hidden) return
     hovered = target
@@ -271,6 +288,10 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
     more.hidden = false
     more.style.left = `${Math.min(document.documentElement.clientWidth - 26, outside ? at.right + 1 : at.right - 25)}px`
     more.style.top = `${Math.max(2, target.session || (target.bot && at.height < 72) ? (at.top + at.bottom) / 2 - 12 : at.top + 1)}px`
+  })
+  // Somebody goes on with the keyboard: the pointer only lies where it was.
+  document.addEventListener('focusin', (event) => {
+    if (event.target instanceof Element && event.target.matches(':focus-visible') && pointedAt(event.target)) more.hidden = true
   })
   more.addEventListener('click', (event) => {
     event.stopPropagation()
@@ -290,8 +311,10 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
       event.preventDefault()
       return takeBack()
     }
-    if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return
-    const target = pointedAt(document.activeElement)
+    // M alone: on most keyboards of a Mac Shift+F10 needs Fn as well.
+    const isM = event.key.toLowerCase() === 'm' && !event.metaKey && !event.ctrlKey && !event.altKey && menu.hidden
+    if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey) && !isM) return
+    const target = keyTarget()
     if (!target) return
     event.preventDefault()
     const at = target.element.getBoundingClientRect()

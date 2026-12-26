@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { OLD_PAGE_FOLDER } from './earlier.ts'
 import type { OpenAnswer } from './protocol.ts'
-import { isId, ORCA_BIN, workspaceKeyOf, type Run } from './read.ts'
+import { envFor, isId, workspaceKeyOf, type Run } from './read.ts'
+import { COMMAND, type Where } from './where.ts'
 import { PAGE_EXTENSION, PLUGIN_ID, PLUGIN_LABEL } from './self.ts'
 
 // ---- Where things are ----
@@ -186,6 +187,7 @@ export async function storageFile(env: PageDeps['env']): Promise<Stored> {
 export interface PageDeps {
   host: Host
   run: Run
+  where: () => Promise<Where>
   env: Record<string, string | undefined>
   /** The id of our folder's project once it was hidden: from then on that is up to the owner. */
   hiddenProject: string | null
@@ -200,8 +202,6 @@ export interface PageResult {
 }
 
 const PAGE_TIMEOUT_MS = 10_000
-/** As in read.ts, and for the same reason. */
-const ALLOWED_ENV = ['HOME', 'PATH', 'USER', 'TMPDIR', 'LANG']
 
 /** Orca gives its workers this variable; without it, where the Mac app keeps its data. */
 export const userDataOf = (env: PageDeps['env']): string =>
@@ -249,13 +249,15 @@ export async function openPage(deps: PageDeps): Promise<PageResult> {
   }
 }
 
-async function openByCommand({ run, env, timeoutMs }: PageDeps, pluginKey: string, file: string): Promise<boolean> {
+async function openByCommand({ run, where, env, timeoutMs }: PageDeps, pluginKey: string, file: string): Promise<boolean> {
+  const found = await where()
+  if ('missing' in found) return false
   const stop = new AbortController()
   const timer = setTimeout(() => stop.abort(), timeoutMs ?? PAGE_TIMEOUT_MS)
   const outcome = await run({
-    file: ORCA_BIN,
+    file: join(found.app, COMMAND),
     args: ['plugin', 'open', pluginKey, '--editor', file, '--json'],
-    env: Object.fromEntries(ALLOWED_ENV.map((name) => [name, env[name]])),
+    env: envFor(env),
     maxBuffer: 1024 * 1024,
     signal: stop.signal
   })

@@ -9,9 +9,48 @@ Claude Code and Codex sessions it has there, which of them need you, and when ea
 
 ## Install
 
-1. In Orca 1.4.318 or newer, on a Mac, open **Settings → Plugins**.
-2. Search for “Sea Shanty” and press install. In a terminal: `orca plugin install 403NvForbidden/seashanty`
-3. Read what it may do, approve it, and press **Sea Shanty** in the status bar.
+**Mac only**, with Orca 1.4.318 or newer in an Applications folder.
+
+1. In Orca press **Plugins**, the icon at the left edge of the window.
+2. Search for “Sea Shanty” and press **Review & install**. Read what it may do, then press **Install & enable**. Orca asks
+   whether you trust where it comes from: press **Install**.
+3. Press **Sea Shanty** in the status bar.
+
+Or in a terminal. The first command installs nothing yet: it shows what the plugin may do, and prints a second command
+that ends in `--approve` and a code. Run that one when you agree.
+
+```sh
+orca plugin install 403NvForbidden/seashanty
+```
+
+When you open its page for the first time, it adds a project named “Sea Shanty” to Orca and hides it, because Orca opens
+pages only for files of a project. [Remove it](#remove-it) says how to take that away again.
+
+### Update
+
+**Installed in Plugins:** Orca installs a new version by itself, as long as **Update plugins automatically** is on in the “⋯”
+at the top right of **Plugins**. It asks you first only when a version wants to do more than you approved. To ask for one
+now: **Plugins → Installed**, open the “⋯” of Sea Shanty and press **Check for update**.
+
+**Installed with the command:** Orca does not update it by itself and has no such button for it. Run this now and then:
+
+```sh
+orca plugin update 403nvforbidden.seashanty
+```
+
+What changed is in the [changelog](CHANGELOG.md).
+
+### If it does not work
+
+| What you see | What to do |
+|---|---|
+| The search finds nothing | Press the round arrow beside the search (“Refresh catalogs”) and search again, or use the command above |
+| “Orca was not found” | The plugin looks for Orca only in `/Applications` and in `Applications` in your home folder. Move it to one of them and start Orca again |
+| “Mac only” | It does not run on Windows or Linux yet |
+| The picture is grey | Orca could not be read just now. The heading says why and how old the picture is; it goes on by itself when Orca answers |
+| “Cannot understand Orca’s data” | An Orca update changed the format. Update the plugin |
+| No bot, or only one | That is fine: sessions without a bot are under **No bot**, and bots appear when you create them in Orca |
+| Sessions under **No bot** that belong to one | You opened their workspace yourself. Right-click the session and choose the bot |
 
 *Unofficial community plugin, not made by the Orca team.* · [简体中文](README.zh-CN.md)
 
@@ -34,31 +73,36 @@ A session belongs to the bot that opened its workspace. Sessions in workspaces y
 ## First steps
 
 1. Press **Sea Shanty** in the status bar, or run **Sea Shanty: open the full page** from the command palette. There is nothing to set up: the picture comes from what Orca already knows.
-2. The first time you see the bot with most items waiting for you, of those that have a project. When no bot has one, you
+2. The first time you see the bot with most items for you, of those that have a project. When no bot has one, you
    see your sessions under **No bot**. Choose another bot on the left, or **All bots** at the top right.
 3. Open **Sea Shanty** in the right sidebar. It follows you from workspace to workspace.
 
 If a session is under **No bot** but belongs to one, right-click it and choose the bot.
 
+The words are English or Simplified Chinese, like Orca, and the gear has a setting for it. Only the plugin's name and its
+command in Orca's own lists are always English.
+
 ## What you see
 
 | View | What it is for |
 |---|---|
-| **One bot** | Its projects, and in each the sessions going on. Finished ones are folded into one line |
+| **One bot** | Its projects, and in each the sessions going on. Finished ones are folded into one line, and so are the project's other bots: “3 more bots” opens the list |
 | **All bots** | Which projects several bots share. Press a bot or a project to see only its lines, Escape ends that. In a narrow window it says when there is more to the right |
-| **Sidebar** | Where the session you are in belongs. Other sessions are dots, red when they need you |
+| **Sidebar** | Where the session you are in belongs. Other sessions are dots; one that needs you has its name beside a red mark |
 
 ![One bot with its projects and sessions](images/one-bot.png)
 
 - **Red:** the session *needs you*. It stopped and waits for an answer.
 - **Blue:** it is working. **Watching** means that it is done, but something it started still runs.
-- **Amber number:** how many items of the bot are *waiting for you*, such as a question it left. In the picture
-  above it is the amber 2 beside **Release bot**; where there is more room, as on the cover, it reads “2 waiting”.
-  Beside **You** is the sum of all bots.
+- **A cross, “Failed”:** its last turn ended with an error. It is neither done nor waiting for an answer.
+- **Amber number:** how many items are *for you*, such as a question the bot left. In the picture above it is the amber
+  2 beside **Release bot**; where there is more room, as on the cover, it reads “2 for you”.
+- Beside **You** are the sums of all bots: items in amber, sessions that need you in red. The status bar says how many
+  sessions need you too.
 - **“1 of 3 sessions”:** one of the project's three sessions belongs to this bot.
 - A session that has just started is lit for 8 seconds. If you were looking elsewhere, its bot keeps a mark.
 - Press a session to go to it. For a chat, Orca opens its workspace.
-- When Orca cannot be read, the last picture stays, in grey, with its age. A number that is not known
+- When Orca cannot be read, the last picture stays, in grey, with its age and the reason. A number that is not known
   reads “?”, and “3+” means at least 3.
 
 ### The timeline
@@ -86,7 +130,7 @@ theme you choose brings back the layout and the light you had.
 
 ## What you can change
 
-Right-click a session, a project or a bot, press the “⋯” beside it, or press Shift+F10 on it:
+Right-click a session, a project or a bot, press the “⋯” beside it, or press M or Shift+F10 on it:
 
 - **Give a session to a bot**, when Orca's record is missing or wrong.
 - **Hide** a project. It comes back by itself while a session in it needs you or has just started; a
@@ -99,7 +143,10 @@ Each of these four can be undone right after.
 
 In the gear you can also choose a **main bot**, the one you talk to most: it stands beside you at the top. And
 **private projects**: such a project shows only a lock, its name and its number of sessions, and a line only
-to a bot you chose for it. These two have no undo; choose again to change them.
+to a bot you chose for it. These two have no undo; choose again to change them. What an item for you is about, the plugin
+can only tell from work that was handed out for it. Without such work the timeline hides the title when the bot has, or
+had, something in a private project. If a bot that never worked there asks you about one, nobody can know that, and the
+title shows.
 
 Under **Times of the sessions** you switch off that it [keeps them](#the-times-it-keeps).
 
@@ -116,7 +163,7 @@ list. This is the list, and the code is here to check it:
 | | |
 |---|---|
 | **Runs** | `orca worktree ps`, which only reads: every 10 s while its page or sidebar is open, every 30 s otherwise, and sooner after a change of an agent or a press |
-| | `orca bot list` and `orca bot item list`, which only read: every 60 s, and only while its page or sidebar is open. Also once at the start, and when you press a bot that Orca does not find |
+| | `orca bot list` and `orca bot item list`, which only read: every 60 s, and only while its page or sidebar is open, and at once when there is a new bot. Also once at the start, as soon as Orca has answered (when `orca bot list` fails then, again once a minute until it works), and when you press a bot that Orca does not find |
 | | `orca plugin open`, when you open its page for the first time, or when Orca has lost it |
 | **Reads** | The answers of these commands. They contain pieces of your conversations, which are dropped at once |
 | | From Orca: its lists of workspaces and projects, which workspace you are in, and that an agent's status changed |
@@ -152,7 +199,8 @@ made responsible for private projects and no others; its sessions in open projec
 is gone from Orca counts as an open one, unless you had made it private, until you take it out of the bot's list. When it is in
 doubt whether a session belongs to a private project, it keeps none of its times. Of a session that moves out of one it
 keeps only what begins afterwards, without its name. To know these again it notes a code for each private session,
-made from Orca's random id, and since when it is open.
+made from Orca's random id, and since when it is open. For each private project it also notes which bots have, or had,
+something in it, only by their random ids: that is how it knows whose titles to hide.
 
 The files are in `~/Library/Application Support/Sea Shanty/timeline/`, one for each day, and only your account can
 read them. After 90 days, once Orca was used on seven newer days, only a sum per bot and project stays of a day.
@@ -169,7 +217,7 @@ moment.
 
 ## Limits
 
-- **Mac only**, with Orca in `/Applications`.
+- **Mac only**, with Orca in `/Applications` or in `Applications` in your home folder.
 - Only sessions in Orca **on this Mac**: nothing from remote servers, and nothing that runs outside Orca.
 - **Not on your phone**: Orca's phone app shows no plugins yet.
 - The map leaves out sessions that another project session started, in the same project or not, and misses one that
@@ -184,7 +232,7 @@ moment.
 
 1. If you ever opened its page: at the bottom of Orca's sidebar open **Hidden projects**, show **Sea Shanty**
    again, and choose **Remove Project** in its menu.
-2. Uninstall the plugin in **Settings → Plugins**. Orca deletes its data folder too.
+2. In **Plugins → Installed**, open its “⋯” and press **Remove…**. Orca deletes its data folder too.
 3. Delete `~/Library/Application Support/Sea Shanty`, with the times it kept: Orca leaves that folder.
 
 ## Build and test

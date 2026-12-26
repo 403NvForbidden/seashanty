@@ -1,6 +1,7 @@
 // Every word on screen in Simplified Chinese. This file is also the list of words there are: the type
 // checker asks words-en.ts for the same ones.
 import type { AdjustOp, Language, Layout, Mode, OpenAnswer, Settings, Side, SourceName, Theme, TurnBy } from '../protocol.ts'
+import type { Cause } from './cause.ts'
 import type { Range } from './time/clock.ts'
 import { isAtLeast, tag, type Count, type Kind } from './word-parts.ts'
 
@@ -31,6 +32,8 @@ export const zh = {
   comma: '，',
   colon: '：',
   semi: '；',
+  /** Between two sentences. */
+  gap: '',
   and: '、',
 
   // ---- Things and states ----
@@ -43,6 +46,7 @@ export const zh = {
   state: {
     stop: '停下等你',
     fresh: '刚启动',
+    fail: '失败',
     run: '在跑',
     watch: '监视中',
     unknown: '未知',
@@ -79,7 +83,7 @@ export const zh = {
   watching: (n: Count): string => `${num(n)} 个监视中`,
   stopped: (n: Count): string => `${num(n)} 个停下等你`,
   halted: (n: Count): string => `${num(n)} 个停下`,
-  decide: (n: Count): string => `${n} 件等你拍板`,
+  decide: (n: Count): string => `${n} 件等你`,
   waiting: (n: Count, rest?: string): string => `${n}${tag(rest, ' 件等你')}`,
   waitingAll: (n: Count): string => `共 ${n} 件等你`,
   boxSay: (all: number, stopped: number, running: number): string =>
@@ -121,8 +125,8 @@ export const zh = {
   nothingWaits: '现在没有事等你',
   allDone: '现在都做完了',
   botsRunning: (n: Count): string => (n ? `机器人有 ${num(n)} 个会话在跑` : '现在没有机器人的会话在跑'),
-  also: '还有',
-  alsoIn: '也在这里',
+  /** Of a project: the others stay folded until somebody asks. `alsoHere` is the hint, with their names. */
+  moreBots: (n: number): string => `还有 ${n} 个机器人`,
   alsoHere: (name: string): string => `也在这个项目：${name}`,
   look: (name: string): string => `看${and(name)}`,
   fold: '收起',
@@ -131,12 +135,12 @@ export const zh = {
     projects ? `${then(name)}在 ${projects} 个项目里，开了${gap()}${num(sessions)} 个会话` : `${then(name)}还没有挂项目`,
   /** All its projects are only its responsibility. */
   titleDuty: (name: string, projects: number): string => `${then(name)}负责 ${projects} 个项目`,
-  titleLoose: (projects: number, sessions: Count): string =>
-    `${num(sessions)} 个会话没挂机器人，分在 ${projects} 个项目里`,
+  titleLoose: (projects: number, sessions: Count, isAll: boolean): string =>
+    projects ? `${num(sessions)} 个会话没挂机器人，分在 ${projects} 个项目里` : isAll ? '会话都挂在机器人下面了' : '这里能显示的会话都挂了机器人',
 
   // ---- All bots ----
   titleAll: (bots: number, projects: number, shared: number): string =>
-    `${bots} 个机器人，${projects} 个项目，${shared} 个项目是共用的`,
+    `${bots ? `${bots} 个机器人，` : ''}${projects} 个项目${shared ? `，${shared} 个项目是共用的` : ''}`,
   idleBots: '还没挂项目的机器人',
   looseProjects: '没挂机器人的项目',
   idleHere: (n: number): string => `这 ${n} 个还没有项目`,
@@ -171,7 +175,7 @@ export const zh = {
   tabAll: '全部机器人',
   settings: '设置',
   more: '更多',
-  moreKey: '更多（Shift+F10）',
+  moreKey: '更多（按 M，或者 Shift+F10）',
   openBot: '打开这个机器人',
   fullPage: '打开整页',
   /** The picture is wider than the page. `n`: how many that wait are out of sight. */
@@ -180,10 +184,18 @@ export const zh = {
 
   // ---- When something is missing ----
   loading: '正在读',
-  failed: '读不到 Orca 的数据',
-  failedHint: '过几秒会自己再读一次。',
-  unreadable: '读不懂 Orca 的数据',
-  unreadableHint: 'Orca 更新后格式变了，这一版还认不得，所以不画。',
+  /** `title` and `hint` on a page, `short` where there is one line: a hint, the status bar. */
+  cannot: {
+    'not-mac': { title: '只支持 Mac', hint: '这个插件只能在 Mac 上读 Orca，在这里什么都不会运行。', short: '只支持 Mac' },
+    'no-orca': { title: '找不到 Orca', hint: 'Orca 要放在“应用程序”文件夹里：/Applications，或者你个人文件夹里的 Applications。放好以后，重新打开 Orca。', short: 'Orca 不在“应用程序”文件夹里' },
+    late: { title: '读不到 Orca 的数据', hint: 'Orca 太久没有回答。', short: 'Orca 太久没有回答' },
+    error: { title: '读不到 Orca 的数据', hint: 'Orca 回答说出错了。', short: 'Orca 回答说出错了' },
+    'not-started': { title: '读不到 Orca 的数据', hint: 'Orca 的命令没有启动。', short: 'Orca 的命令没有启动' },
+    changed: { title: '读不懂 Orca 的数据', hint: 'Orca 更新后格式变了，这一版还认不得，所以不画。请更新这个插件。', short: 'Orca 的数据格式变了' },
+    silent: { title: '读不到 Orca 的数据', hint: '插件没有回答。', short: '插件没有回答' }
+  } satisfies Record<Cause, { title: string; hint: string; short: string }>,
+  /** Only where another try can help. */
+  again: '过几秒会自己再读一次。',
   notStored: '存下来的东西读不出来，先不画',
   notStoredHint: '哪些项目是私密的也写在里面，读到以前不画，免得露出来。它会自己再试。',
   reset: '清空重来',
@@ -192,9 +204,9 @@ export const zh = {
   resetAdjustments: '归属、隐藏、置顶和负责都会没有。',
   resetYes: '清空',
   empty: '还没有机器人，也没有项目',
-  emptyHint: '在 Orca 里建一个机器人，或在项目里开一个会话，这里就会画出哪个机器人在哪个项目里、开了几个会话、哪里在等你。',
+  emptyHint: '在项目里启动一个 agent，它就会出现在这里。',
   emptyAll: '还没有项目',
-  emptyAllHint: '在项目里开一个会话，这里就会连上线。',
+  emptyAllHint: '在项目里启动一个 agent，它就会出现在这里。',
   noBots: '还没有机器人，会话都先放在这里',
   partial: '没读全',
   botsOld: '机器人名单可能不是最新的',
@@ -302,8 +314,10 @@ export const zh = {
     // What stands on top
     titleAll: (when: string, projects: number, work: string): string => `${when ? `${when}，` : ''}${projects} 个项目里干了 ${work}`,
     titleBot: (when: string, bot: string, projects: number, work: string): string => `${when ? `${when}，` : ''}${then(bot)}在 ${projects} 个项目里干了 ${work}`,
+    titleLoose: (when: string, projects: number, work: string): string => `${when ? `${when}，` : ''}没挂机器人的会话在 ${projects} 个项目里干了 ${work}`,
     titleNone: (when: string): string => `${when}没有在项目里干活`,
     titleBotNone: (when: string, bot: string): string => `${when}，${then(bot)}没有在项目里干活`,
+    titleLooseNone: (when: string): string => `${when}，没挂机器人的会话都没干活`,
     titleSums: (when: string): string => `${when}，只留了总数`,
     titleSession: (work: string, wait: string): string => `这个会话干了 ${work}，等了 ${wait}`,
     titleSessionBlank: '这个会话几点在干，没有记录',
@@ -318,7 +332,7 @@ export const zh = {
     sessionsAtOnce: (n: number, most: number): string => `${n} 个会话${most > 1 ? `，同时 ${most}` : ''}`,
     lineOf: (bot: string, project: string, work: string, n: number): string => `${then(bot)}在 ${then(project)}：${work}，${n} 个会话`,
     burstSessions: (n: number, names: string[], more: boolean): string => `${n} 个会话${names.length ? `：${names.join('、')}${more ? '…' : ''}` : ''}`,
-    given: (out: number, back: number): string => `派出 ${out} 次，交回 ${back} 次`,
+    given: (out: number, back: number, failed: number): string => `派出 ${out} 次，交回 ${back} 次${failed ? `，没做成 ${failed} 次` : ''}`,
     zoomTo: (from: string, to: string, work: string): string => `放大 ${from} 到 ${to}，干了 ${work}`,
     ownChat: '自己的聊天',
     withYou: '和你聊',
@@ -382,7 +396,7 @@ export const zh = {
     sumsHint: '太早的日子只留每个机器人在每个项目里的总数，没有几点到几点',
     // What waits for the owner
     waits: '等你',
-    waitsNow: (n: number): string => `等你 ${n} 件`,
+    waitsNow: (n: number): string => `${n} 件等你`,
     waitsMost: (n: number): string => (n ? `最多 ${n} 件` : '没有事'),
     items: (n: number): string => `${n} 件`,
     until: (time: string): string => `到 ${time}`,
@@ -405,9 +419,10 @@ export const zh = {
     sideMore: (n: number): string => `还有 ${n} 个会话，打开整页`,
     sideWaits: (n: number, long: string): string => `${n} 件等你，最久 ${long}`,
     sideRest: (n: number): string => `另有 ${n} 条机器人之间的、定时的`,
-    sideGiven: (out: number, back: number): string => `派出 ${out}，交回 ${back}`,
+    sideGiven: (out: number, back: number, failed: number): string => `派出 ${out}，交回 ${back}${failed ? `，没做成 ${failed}` : ''}`,
     // One session
-    sentBy: (bot: string): string => `${then(bot)}派的`,
+    /** `shown`: the name as it stands there, as HTML. */
+    sentBy: (bot: string, shown: string): string => `${shown}${then(bot).slice(bot.length)}派的`,
     sentEarlier: '更早就派了',
     sentByNobody: '没记录是谁开的',
     works: '干活',
@@ -445,9 +460,11 @@ export const zh = {
   },
 
   // ---- From the worker ----
-  statusBar: (label: string, unseen: number): string => (unseen > 0 ? `${label} · 新开 ${unseen} 个` : label),
+  /** `needs`: sessions that need the owner. They come first. */
+  statusBar: (label: string, needs: Count, unseen: number): string =>
+    [label, needs && `${num(needs)} 个停下等你`, unseen > 0 && `新开 ${unseen} 个`].filter(Boolean).join(' · '),
   /** English begins with the plugin's name, as Orca's lists show it. */
-  statusBarTip: (_name: string, label: string): string => `打开${and(label)}：哪个机器人在哪个项目里`,
+  statusBarTip: (_name: string, label: string, why?: string): string => (why ? `${label}：${why}` : `打开${and(label)}：哪个机器人在哪个项目里`),
   pageFailed: (label: string): string => `${then(label)}没有打开，请再试一次`,
   /** One that owns something and is not in Orca's list of bots, which could not be read in full. */
   unknownBot: '未知机器人'

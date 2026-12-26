@@ -1,7 +1,6 @@
 import { assert, test } from 'orca/testing'
 import {
   createReader,
-  ORCA_BIN,
   parseBots,
   parseItemPage,
   parseWorktrees,
@@ -10,7 +9,7 @@ import {
   type Run,
   type RunOutcome
 } from '../src/read.ts'
-import { answer, botId, one, pane, projectId, rows, sample, sessionId, worktreeAnswer } from './orca.ts'
+import { answer, botId, HERE, one, ORCA_BIN, pane, projectId, rows, sample, sessionId, worktreeAnswer } from './orca.ts'
 
 const ok = (value: unknown): RunOutcome => ({ kind: 'ok', stdout: JSON.stringify(value) })
 
@@ -58,8 +57,9 @@ test('the three commands: fixed binary, fixed arguments, only allowed variables,
     ORCA_PAIRING_CODE: 'code',
     ORCA_REMOTE_PAIRING: 'code',
     ORCA_CLI_COMMAND: '/other/orca',
+    ORCA_USER_DATA_PATH: '/its data',
     SOMETHING_NEW: 'x'
-  })
+  }, HERE)
   await reader.worktrees()
   await reader.bots()
   await reader.needsYou([botId(1)])
@@ -73,7 +73,7 @@ test('the three commands: fixed binary, fixed arguments, only allowed variables,
   )
   for (const command of ran) {
     assert.equal(command.file, ORCA_BIN)
-    assert.deepEqual(command.env, { HOME: '/home', PATH: '/bin' })
+    assert.deepEqual(command.env, { HOME: '/home', PATH: '/bin', ORCA_USER_DATA_PATH: '/its data' })
     assert.equal(command.maxBuffer, 16 * 1024 * 1024)
   }
 })
@@ -99,7 +99,7 @@ test('item pages follow nextCursor, and one bot failing leaves the others', asyn
     const items = [{ status: 'needs_you' }, { status: 'needs_you' }, { status: 'done' }]
     const nextCursor = cursor === undefined ? 'p2' : cursor === 'p2' ? 'p3' : null
     return ok(answer({ botId: bot, items, nextCursor }))
-  }, {})
+  }, {}, HERE)
   const counts = await reader.needsYou([botId(1), botId(2)])
   assert.deepEqual(cursors, [undefined, 'p2', 'p3'])
   assert.deepEqual(counts, {
@@ -111,7 +111,7 @@ test('item pages follow nextCursor, and one bot failing leaves the others', asyn
 test('item pages: a repeated cursor, one that looks like a flag, or another bot is refused', async () => {
   const count = async (page: object) => {
     let runs = 0
-    const reader = createReader(async () => (runs++, ok(answer({ botId: botId(1), items: [], ...page }))), {})
+    const reader = createReader(async () => (runs++, ok(answer({ botId: botId(1), items: [], ...page }))), {}, HERE)
     const result = (await reader.needsYou([botId(1)]))[botId(1)]
     assert.ok(runs < 5)
     return result
@@ -124,7 +124,7 @@ test('item pages: a repeated cursor, one that looks like a flag, or another bot 
 
 test('a malformed bot id never reaches a command', async () => {
   let runs = 0
-  const reader = createReader(async () => (runs++, ok({})), {})
+  const reader = createReader(async () => (runs++, ok({})), {}, HERE)
   const result = await reader.needsYou(['--help'])
   assert.equal(result['--help']?.status, 'failed')
   assert.equal(runs, 0)
@@ -135,7 +135,7 @@ test('a read taking 9 s is fine', () =>
     const slow = createReader(async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 9_000))
       return ok(worktreeAnswer(one({ n: 1 })))
-    }, {})
+    }, {}, HERE)
     const read = slow.worktrees()
     await advance(9_000)
     assert.equal((await read).status, 'complete')
@@ -148,7 +148,7 @@ test('at 10 s a read is a timeout, its process is told to stop, and a late answe
       signal.addEventListener('abort', () => (stopped = true))
       await new Promise<void>((resolve) => setTimeout(resolve, 12_000))
       return ok(worktreeAnswer(one({ n: 1 })))
-    }, {})
+    }, {}, HERE)
     const read = hung.worktrees()
     await advance(9_999)
     assert.equal(stopped, false)
@@ -159,13 +159,13 @@ test('at 10 s a read is a timeout, its process is told to stop, and a late answe
   }))
 
 test('every failure has its name', async () => {
-  const read = (outcome: RunOutcome) => createReader(async () => outcome, {}).worktrees()
+  const read = (outcome: RunOutcome) => createReader(async () => outcome, {}, HERE).worktrees()
   assert.deepEqual(await read({ kind: 'exit' }), { status: 'failed', reason: 'exit-code' })
   assert.deepEqual(await read({ kind: 'too-large' }), { status: 'failed', reason: 'too-large' })
   assert.deepEqual(await read({ kind: 'not-started' }), { status: 'failed', reason: 'not-started' })
   assert.deepEqual(await read({ kind: 'ok', stdout: 'Error: nope' }), { status: 'failed', reason: 'not-json' })
   assert.deepEqual(await read(ok({ ok: false, error: {} })), { status: 'failed', reason: 'orca-error' })
-  const throwing = createReader(async () => Promise.reject(new Error('x')), {})
+  const throwing = createReader(async () => Promise.reject(new Error('x')), {}, HERE)
   assert.deepEqual(await throwing.bots(), { status: 'failed', reason: 'not-started' })
 })
 
@@ -365,7 +365,7 @@ test('a bot that is not ready leaves the list incomplete, so nobody takes it for
 })
 
 test('only the reader can turn a workspace key back into the id that holds its path', async () => {
-  const reader = createReader(async () => ok(worktreeAnswer(one({ n: 1 }))), {})
+  const reader = createReader(async () => ok(worktreeAnswer(one({ n: 1 }))), {}, HERE)
   const read = await reader.worktrees()
   assert.ok(read.status === 'complete')
   const key = read.data[0]?.key ?? ''

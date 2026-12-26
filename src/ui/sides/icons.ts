@@ -21,7 +21,7 @@ const CSS=`
 .t3.calm .t3-box{opacity:.8}
 .t3-ls{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;row-gap:28px}
 .t3 .t3-s{--k:var(--muted);position:relative;display:block;flex:none;text-align:center;font-size:12px;line-height:16px}
-.t3-s[data-k=run]{--k:var(--run)}.t3-s[data-k=stop]{--k:var(--stop)}.t3-s[data-k=watch]{--k:var(--watch)}.t3-s[data-k=fresh]{--k:var(--c)}
+.t3-s[data-k=run]{--k:var(--run)}.t3-s[data-k=stop]{--k:var(--stop)}.t3-s[data-k=watch]{--k:var(--watch)}.t3-s[data-k=fail]{--k:var(--ink)}.t3-s[data-k=fresh]{--k:var(--c)}
 .t3-i{position:relative;display:grid;place-items:center;width:var(--z);height:var(--z);margin:0 auto;border-radius:50%;background:var(--bg);isolation:isolate}
 .t3-i::before{content:"";position:absolute;inset:0;border-radius:50%;border:3px solid var(--k);background:color-mix(in srgb,var(--k) 14%,transparent)}
 .t3-i>svg{position:relative;display:block}
@@ -59,6 +59,8 @@ const CSS=`
 [data-motion=on] [data-k=stop]>.t3-i::after{animation:t3-pulse 1.600s ease-out infinite}
 [data-motion=on] .t3-me[data-k=stop]>.t3-i::after{inset:-12px}
 [data-motion=on] .t3-s[data-k=run]>.t3-i>svg{animation:t3-breath 2.800s ease-in-out infinite}
+/* Those that wait stand under the tree, one below the other: its columns have no room for names */
+.t3-stops{container-type:inline-size;position:relative;z-index:1;display:grid;gap:14px;width:min(280px,100% - 32px);margin:32px auto 0}
 [data-motion=on] .t3.go .t3-av{animation:t3-nod .5s ease-out both}
 [data-motion=on] .t3.go .t3-s[data-k=fresh]>.t3-i{animation:t3-in .4s cubic-bezier(.2,.8,.3,1) .800s both}
 @keyframes t3-pulse{0%{opacity:.9;transform:none}80%,100%{opacity:0;transform:scale(1.500)}}
@@ -81,19 +83,20 @@ function render(root,c){
 
   if(at){
     const oth=n>1?Math.min(88,Math.floor((W-8-196)/(n-1))):0,own=Math.min(220,W-8-oth*(n-1)),Z=[60,68,76][size];
+    const waits=x=>x.sibs.filter(s=>kd(s)==='stop'),still=x=>x.sibs.filter(s=>kd(s)!=='stop'),stops=[...es].sort((x,y)=>!!y.mine-!!x.mine).flatMap(x=>waits(x).map(s=>S.dot(c,s,'',x.mine?'':x.p)));
     const col=x=>{
-      if(!x.mine)return `<section class="t3-p quiet${bad(x.sibs)}" data-p="${e(x.p)}" ${S.duty(c,x)||`aria-label="${e(x.p)}" title="${e(x.p)}"`} style="width:${oth}px;margin-top:${[4,8,14][size]}px"><div class="t3-box">${S.box(c,x.p,bot,Math.min(44,oth-8))}</div>${x.sibs.length?`<div class="t3-ls t3-dots" style="margin-top:${[18,30,46][size]}px">${x.sibs.map(s=>S.dot(c,s)).join('')}</div>`:''}</section>`;
+      if(!x.mine)return `<section class="t3-p quiet${bad(x.sibs)}" data-p="${e(x.p)}" ${S.duty(c,x)||`aria-label="${e(x.p)}" title="${e(x.p)}"`} style="width:${oth}px;margin-top:${[4,8,14][size]}px"><div class="t3-box">${S.box(c,x.p,bot,Math.min(44,oth-8))}</div>${still(x).length?`<div class="t3-ls t3-dots" style="margin-top:${[18,30,46][size]}px">${still(x).map(s=>S.dot(c,s)).join('')}</div>`:''}</section>`;
       // Yourself in the middle, the other dots on both sides, on more rows when there is no room
-      const l=x.sibs,k=Math.floor(l.length/2),hw=Math.min(Math.ceil(l.length/2),Math.max(1,Math.floor((own-112)/48)))*24,half=a=>`<span class="t3-half" style="width:${hw}px">${a.map(s=>S.dot(c,s)).join('')}</span>`;
+      const l=still(x),k=Math.floor(l.length/2),hw=Math.min(Math.ceil(l.length/2),Math.max(1,Math.floor((own-112)/48)))*24,half=a=>`<span class="t3-half" style="width:${hw}px">${a.map(s=>S.dot(c,s)).join('')}</span>`;
       const self=me&&`<button class="t3-s t3-me" aria-current="true" style="--z:${Z}px" ${S.attrs(c,me)}><span class="t3-i"><span class="t3-here"></span>${t.session(me,{size:Math.round(Z*.62)})}</span><span class="t3-n">${e(me.name)}</span></button>`;
       return `<section class="t3-p hot" data-p="${e(x.p)}" ${S.duty(c,x)||`aria-label="${e(x.p)}"`}${me?'':' aria-current="true"'} style="width:${own}px"><div class="t3-box">${S.box(c,x.p,bot,[64,80,92][size])}</div>${pn(x.p)}${self||l.length?`<div class="t3-ls${self?' t3-own':' t3-dots'}" style="margin-top:${[22,36,56][size]}px">${self?half(l.slice(0,k))+self+half(l.slice(k)):l.map(s=>S.dot(c,s)).join('')}</div>`:''}</section>`};
-    return shell('t3-tree',[14,36,84][size],face([60,72,88][size])+`<div class="t3-row" style="margin-top:${bot?[36,52,80][size]:0}px">${es.map(col).join('')}</div>`);
+    return shell('t3-tree',[14,36,84][size],face([60,72,88][size])+`<div class="t3-row" style="margin-top:${bot?[36,52,80][size]:0}px">${es.map(col).join('')}</div>${stops.length?`<div class="t3-stops">${stops.join('')}</div>`:''}`);
   }
   const loud=x=>x.list.some(s=>WORK.includes(kd(s))),any=es.some(loud),NW=88; // At least 84px for a name
-  const Z=s=>({stop:[50,58,62],fresh:[50,58,62],run:[42,48,52]}[kd(s)]||[30,32,34])[size],named=s=>WORK.includes(kd(s))||kd(s)==='done',slot=s=>named(s)?NW:Z(s)+10;
+  const Z=s=>({stop:[50,58,62],fresh:[50,58,62],run:[42,48,52]}[kd(s)]||[30,32,34])[size],named=s=>WORK.includes(kd(s))||kd(s)==='done'||kd(s)==='fail',slot=s=>named(s)?NW:Z(s)+10;
   const ses=s=>{const l=WORK.includes(kd(s)),z=Z(s);return `<button class="t3-s" style="--z:${z}px;width:${slot(s)}px" ${S.attrs(c,s)}><span class="t3-i">${t.session(s,{size:l?Math.round(z*.64):28})}</span>${named(s)?`<span class="t3-n">${e(s.name)}</span>`:`<span class="t3-tip">${e(s.name)}</span>`}</button>`};
   // A project where something goes on gets width, a quiet one less; without room the next row, never over a name
-  const want=x=>any?Math.max(loud(x)?112:84,x.list.slice(0,2).reduce((a,s)=>a+slot(s),0)):Math.max(Math.min(124,(W-8)/(W<360?2:3)),x.list.length*NW),rows=[],most=W<360?2:3;
+  const want=x=>any?Math.max(loud(x)?112:84,x.list.slice(0,2).reduce((a,s)=>a+slot(s),0)):Math.max(Math.min(124,(W-8)/(W<360?2:3)),Math.min(x.list.length,Math.floor((W-8)/NW))*NW),rows=[],most=W<360?2:3;
   es.forEach(x=>{const r=rows.at(-1);if(r&&r.length<most&&r.reduce((a,y)=>a+want(y),want(x))<=W-8)r.push(x);else rows.push([x])});
   const row=r=>r.map((x,i)=>{const cw=want(x),hot=loud(x),bw=Math.min(!any?[60,72,80][size]:hot?[64,78,84][size]:46,cw-10);
     return `<section class="t3-p${hot?' hot':any?' quiet':''}${bad(x.list)}" data-p="${e(x.p)}" ${S.duty(c,x)||`aria-label="${e(x.p)}"`} style="width:${cw}px;margin-top:${r.length===3&&i===1?[8,14,22][size]:0}px"><div class="t3-box">${S.box(c,x.p,bot,bw)}</div>${pn(x.p)}${x.list.length?`<div class="t3-ls" style="margin-top:${[22,34,46][size]}px">${x.list.map(ses).join('')}</div>`:''}</section>`}).join('');
@@ -105,7 +108,7 @@ function wires(root,c){
   const B=e=>c.h.box(e,el),mid=b=>(b.x+b.r)/2,q=s=>[...el.querySelectorAll(s)],tree=el.classList.contains('t3-tree'),lit=el.classList.contains('lit')&&!tree,calm=el.classList.contains('calm');
   const back=[],front=[],red=[],run=[],fresh=[];
   const line=(to,d,w,col,o=1)=>to.push(`<path d="${d}" stroke="${col}" stroke-width="${w}" opacity="${o}"/>`);
-  const kc={run:'var(--run)',stop:'var(--stop)',watch:'var(--watch)',fresh:'var(--c)'},PALE='color-mix(in srgb,var(--muted) 45%,var(--bg))';
+  const kc={run:'var(--run)',stop:'var(--stop)',watch:'var(--watch)',fail:'var(--ink)',fresh:'var(--c)'},PALE='color-mix(in srgb,var(--muted) 45%,var(--bg))';
   const av=el.querySelector('.t3-av'),a=av&&B(av),rows=q('.t3-row');if(!rows.length)return;
   const cols=rows.map(r=>[...r.children].map(B)),y1=Math.min(...cols[0].map(b=>b.y)),n=q('.t3-p').length,x0=a?mid(a):0,y0=a?a.b-2:0,yT=n===1?y0:Math.min(y0+(y1-y0)*.3,y1-14),W=el.clientWidth;
   rows.forEach((row,ri)=>[...row.children].forEach(p=>{
@@ -121,9 +124,11 @@ function wires(root,c){
     }
     const nm=p.querySelector('.t3-pn'),nb=(nm?B(nm):b).b+5,ics=[...p.querySelectorAll('.t3-s,.sdx-d')];if(!ics.length)return;
     const dotY=Math.min(...ics.map(s=>B(s.firstElementChild||s).y));
+    // To a lower row it goes between those above, which are not all as wide: never through a name
+    const ups=ics.filter(s=>s.classList.contains('t3-s')).map(s=>B(s)),gap=(l,v)=>[v,...l.flatMap(j=>[j.x,j.r])].filter(m=>l.every(j=>m<=j.x+1||m>=j.r-1)).sort((m,k)=>Math.abs(m-v)-Math.abs(k-v))[0]??v;
     const dots=ics.filter(s=>s.classList.contains('sdx-d')).map(B);
     ics.forEach(s=>{const me=s.classList.contains('t3-me'),dot=s.classList.contains('sdx-d'),k=s.dataset.k,i=B(dot?s:s.firstElementChild),xi=mid(i),yi=dot?i.y+6:i.y-(me?12:k==='stop'?8:k==='fresh'?7:2);
-      const low=i.y>dotY+30&&!me&&!dot,tw=Math.abs(xi-x)<1?`V${yi}`:low?`V${yi-26}C${x} ${yi-6} ${xi} ${yi-22} ${xi} ${yi}`:`C${x} ${nb+(yi-nb)*.75} ${xi} ${nb+(yi-nb)*.25} ${xi} ${yi}`;
+      const low=i.y>dotY+30&&!me&&!dot,gx=low?gap(ups.filter(j=>j.b<i.y+8),x):x,tw=Math.abs(xi-x)<1&&gx===x?`V${yi}`:low?`${gx===x?'':`C${x} ${nb+14} ${gx} ${nb+4} ${gx} ${nb+18}`}V${yi-26}C${gx} ${yi-6} ${xi} ${yi-22} ${xi} ${yi}`:`C${x} ${nb+(yi-nb)*.75} ${xi} ${nb+(yi-nb)*.25} ${xi} ${yi}`;
       // A dot on the next row starts from the nearest dot above, not across the row
       const over=dot&&dots.filter(j=>Math.abs(j.b-i.y)<2).sort((j,l)=>Math.abs(mid(j)-xi)-Math.abs(mid(l)-xi))[0];
       const all=over?`M${mid(over)} ${over.m}L${xi} ${i.m}`:`M${x} ${nb}${tw}`;

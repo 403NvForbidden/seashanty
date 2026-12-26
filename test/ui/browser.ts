@@ -13,10 +13,12 @@ function newest(folder: string, prefix: string, inside: string[]): string[] {
   return versions.flatMap((version) => inside.map((path) => join(folder, version, path)))
 }
 
+/** `PLUGIN_TEST_BROWSER` when it is given, and then no other. */
 export function findBrowser(): string | null {
+  const given = process.env.PLUGIN_TEST_BROWSER
+  if (given) return existsSync(given) ? given : null
   const cache = [join(home, 'Library/Caches/ms-playwright'), join(home, '.cache/ms-playwright')]
   const places = [
-    process.env.PLUGIN_TEST_BROWSER ?? '',
     ...cache.flatMap((folder) =>
       newest(folder, 'chromium_headless_shell-', [
         'chrome-headless-shell-mac-arm64/chrome-headless-shell',
@@ -68,7 +70,7 @@ export interface Browser {
   close(): void
 }
 
-const KEYS: Record<string, number> = { '+': 187, '-': 189, '0': 48, ArrowLeft: 37, Escape: 27, Tab: 9, Enter: 13, F10: 121, ArrowDown: 40, ArrowRight: 39 }
+const KEYS: Record<string, number> = { '+': 187, '-': 189, '0': 48, ArrowLeft: 37, Escape: 27, Tab: 9, Enter: 13, F10: 121, m: 77, ArrowDown: 40, ArrowRight: 39 }
 
 export function launch(path: string): Browser {
   const child = spawn(

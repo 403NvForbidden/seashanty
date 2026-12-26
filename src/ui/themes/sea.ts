@@ -1,7 +1,7 @@
 // @ts-nocheck -- Untyped strings of HTML, checked in a browser by test/ui/drawings.test.ts.
 /* The sea: a bot is an animal on a round stand, a project a submarine with a porthole for each workspace, a session a bubble. */
 import type { ThemeParts } from '../drawing.ts'
-import { agentName, avatarOf, botVar, esc, faceOf, kindOf, LOOSE, ME } from '../parts.ts'
+import { agentName, avatarOf, botVar, crew, esc, faceOf, kindOf, LOOSE, ME } from '../parts.ts'
 import { words } from '../words.ts'
 
 const sum=(a,f)=>a.reduce((n,x)=>n+f(x),0);
@@ -31,7 +31,7 @@ const EXTRA={
   +'<path d="M94 290C104 220 150 168 214 150" stroke="#f3e7cf" stroke-width="16" stroke-linecap="round" fill="none"/><path d="M172 300C176 264 204 236 240 224" stroke="#f3e7cf" stroke-width="11" stroke-linecap="round" fill="none"/>'
   +'<path d="M88 404L128 382M136 462L166 428M206 500L220 462M330 126L318 184M412 180L382 220" stroke="#a78c67" stroke-width="10" stroke-linecap="round"/>',
 };
-const ACT=['stop','fresh','run','watch'];
+const ACT=['stop','fresh','fail','run','watch'];
 // A porthole for each workspace. With room they keep their order; without, those that wait or work come first
 const cells=(p,slots,live)=>{
   const n=p.private?1:Math.max(1,p.workspaces||1), raw=p.private?[]:Array.isArray(slots)?slots:Array.isArray(live)?live:Array(+live||0).fill('run');
@@ -46,6 +46,7 @@ const GLYPH={
  run:'<g class="sea-prop"><path class="sea-gf" d="M20 20C16.4 17.8 15.8 11.6 19.4 9.4C23.4 9.2 24.4 15.8 20 20ZM20 20C23.7 18 29.4 20.6 29.5 24.8C27.7 28.4 21.5 25.9 20 20ZM20 20C19.9 24.2 14.8 27.8 11.1 25.8C8.9 22.4 14.1 18.2 20 20Z"/><circle cx="20" cy="20" r="2.7" class="sea-hub"/></g>',
  watch:'<path class="sea-g" d="M9.8 20.4C13.6 14 26.4 14 30.2 20.4C26.4 26.6 13.6 26.6 9.8 20.4Z" fill="var(--eyew)" stroke-width="2.4" stroke-linejoin="round"/><g class="sea-look"><circle class="sea-gf" cx="20" cy="20.2" r="4"/><circle cx="21.4" cy="18.8" r="1.3" fill="#fff"/></g>',
  stop:'<g class="sea-hand"><path d="M14.1 20V14.6M17.7 18V11.6M21.4 18V11.6M25 19V13.8" stroke="var(--stop-ink)" stroke-width="2.9" stroke-linecap="round"/><path d="M12.7 18.5H26.4V22.6C26.4 27 23.8 29.4 20.2 29.4C16.6 29.4 15 27.8 13 24.4L9.7 20.6C8.8 19.2 10.6 17.7 12 18.9L13.4 20.4Z" fill="var(--stop-ink)"/></g>',
+ fail:'<path class="sea-g" d="M15 15L25 25M25 15L15 25" fill="none" stroke-width="3" stroke-linecap="round"/>',
  unknown:'<path class="sea-g" d="M15.4 16.6A4.8 4.8 0 1 1 22 21Q20 22 20 24.2" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle class="sea-gf" cx="20" cy="29" r="1.9"/>',
  fresh:'<path d="M20 9.6C20.8 16 23.8 19.2 30.4 20C23.8 20.8 20.8 24 20 30.4C19.2 24 16.2 20.8 9.6 20C16.2 19.2 19.2 16 20 9.6Z" fill="#fff"/>'};
 function port(cx,cy,r,sw,shut,on){
@@ -163,8 +164,7 @@ const p=RAW.projects.find(x=>x.name===e.p), all=allOf(e), of=q=>all.filter(s=>K(
     const leaf=s=>{const q=K(s);return `<li class="sea-leaf${q==='fresh'?' sea-fresh':''}" data-k="${q}">${bubble(q,{size:36})}<div class="sea-tx"><button class="sea-name" title="${esc(h.tip(s))}" data-ses="${esc(s.name)}" data-sid="${esc(s.id)}" data-key="s-${esc(k+(s.id??s.name))}">${esc(s.name)}</button><div class="sea-sub"><b>${words.state[q]}</b><span>${words.ago(s.hours)}</span><span class="sea-kind">${mark(s.agent,{size:15})}${esc(agentName(s.agent))}</span></div></div></li>`};
     const fold=(a,k,q)=>{if(!a.length)return '';const open=isOpen(ctx,k);return `<li class="sea-leaf sea-fold" data-k="fold"><button class="sea-foldb" data-old="${esc(k)}" data-key="old-${esc(k)}" aria-expanded="${open}">${cluster(a.length,q)}<span class="sea-tx"><span class="sea-fn">${words.folded(words.state[q],a.length)}<svg class="sea-chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.500L6 7.500L9 4.500" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="sea-sub">${a.length>1?words.latestOne+' ':''}${words.ago(Math.min(...a.map(s=>s.hours)))}</span></span></button></li>`
       +(open?a.map(s=>`<li class="sea-old"><button class="sea-name" title="${esc(h.tip(s))}" data-ses="${esc(s.name)}" data-sid="${esc(s.id)}" data-key="s-${esc(k+(s.id??s.name))}">${esc(s.name)}</button><span class="sea-sub">${mark(s.agent,{size:14})}${words.ago(s.hours)}</span></li>`).join(''):'')};
-    const pal=o=>`<button class="sea-pal" title="${esc(words.alsoHere(o))}" aria-label="${esc(words.look(o))}" data-bot="${esc(o)}" data-key="o-${esc(e.p+o)}">${avatar(o,{size:lay==='solo'?30:lay==='many'?24:26})}${lay==='solo'?`<span>${esc(o)}</span>`:''}</button>`;
-    return `<section class="sea-pj${of('fresh').length?' sea-lit':''}${of('stop').length?' sea-stuck':''}${e.thin?' sea-thin':''}" data-p="${esc(e.p)}" data-proj="${esc(e.p)}"><div class="sea-st">${art}<div class="sea-cap"${lay==='many'&&M!=='slim'?` style="margin-top:${(+/data-cy="([\d.]+)"/.exec(art)[1]-26).toFixed(1)}px"`:''}><div class="sea-nm"><span title="${esc(h.why(e))}">${esc(e.p)}</span>${lay==='solo'||lay==='many'&&free?'':others.map(pal).join('')}</div>${e.thin?`<div class="sea-mt">${h.under(e)}</div>`:lay==='many'&&free&&M!=='wide'?`<div class="sea-mt">${words.workspaces(p.workspaces)}${words.comma}${words.totalOnly(total)}</div>`:`<div class="sea-mt">${(lay==='many'&&free?words.looseOf:words.sessionsOf)(e.n,total)}</div><div class="sea-mt">${words.workspaces(p.workspaces)}</div>`}${lay==='solo'&&others.length?`<div class="sea-pals">${others.map(pal).join('')}<span class="sea-mt">${words.alsoIn}</span></div>`:''}</div></div><ul class="sea-list">${live.map(leaf).join('')+fold(of('unknown'),k+'|unknown','unknown')+fold(of('done'),k,'done')}</ul></section>`};
+    return `<section class="sea-pj${of('fresh').length?' sea-lit':''}${of('stop').length?' sea-stuck':''}${e.thin?' sea-thin':''}" data-p="${esc(e.p)}" data-proj="${esc(e.p)}"><div class="sea-st">${art}<div class="sea-cap"${lay==='many'&&M!=='slim'?` style="margin-top:${(+/data-cy="([\d.]+)"/.exec(art)[1]-26).toFixed(1)}px"`:''}><div class="sea-nm"><span title="${esc(h.why(e))}">${esc(e.p)}</span></div>${e.thin?`<div class="sea-mt">${h.under(e)}</div>`:lay==='many'&&free&&M!=='wide'?`<div class="sea-mt">${words.workspaces(p.workspaces)}${words.comma}${words.totalOnly(total)}</div>`:`<div class="sea-mt">${(lay==='many'&&free?words.looseOf:words.sessionsOf)(e.n,total)}</div><div class="sea-mt">${words.workspaces(p.workspaces)}</div>`}${crew(ctx,others,e.p)}</div></div><ul class="sea-list">${live.map(leaf).join('')+fold(of('unknown'),k+'|unknown','unknown')+fold(of('done'),k,'done')}</ul></section>`};
 
   // A private project stands apart from the tree: a lock, a name, a total
   const priv=(free?D.locked||[]:[]).map(e=>`<button class="sea-priv" data-proj="${esc(e.p)}" data-key="p-${esc(e.p)}">${LOCK}<b>${esc(e.p)}</b><span>${words.sessions(e.n)}</span></button>`).join('');
@@ -285,7 +285,7 @@ const css=`
 .th-sea .sea-bd{fill:var(--raise)}
 .th-sea .sea-done .sea-sk{stroke:color-mix(in srgb,var(--done) 58%,var(--bg))}.th-sea .sea-done .sea-g{stroke:var(--done)}
 .th-sea .sea-run{--b:var(--run)}.th-sea .sea-run .sea-sk{fill:color-mix(in srgb,var(--run) 16%,var(--raise));stroke-width:3}
-.th-sea .sea-watch{--b:var(--watch)}
+.th-sea .sea-watch{--b:var(--watch)}.th-sea .sea-fail{--b:var(--ink)}
 .th-sea .sea-bub.sea-stop{--b:var(--stop)}.th-sea .sea-bub.sea-stop .sea-sk{fill:var(--stop)}
 .th-sea .sea-bub.sea-fresh{--b:var(--run)}.th-sea .sea-bub.sea-fresh .sea-sk{fill:var(--new-fill)}
 .th-sea .sea-bub:is(.sea-stop,.sea-fresh) .sea-hl{opacity:.55}
@@ -336,8 +336,6 @@ const css=`
 .th-sea .sea-nm{display:flex;align-items:center;gap:4px;min-height:28px;margin-top:4px;font-size:16px;line-height:22px;font-weight:600;white-space:nowrap}
 .th-sea .sea-nm>span{overflow:hidden;text-overflow:ellipsis;margin-right:4px}
 .th-sea .sea-mt{font-size:12px;line-height:17px;color:var(--muted);white-space:nowrap}
-.th-sea .sea-one .sea-pal{border-radius:15px;display:flex;align-items:center;gap:6px;flex:none}
-.th-sea .sea-one .sea-pal:hover{background:var(--hover)}
 /* Sessions */
 .th-sea .sea-leaf{display:flex;align-items:center;gap:14px;min-height:54px;border-radius:27px 10px 10px 27px}
 .th-sea .sea-tx{min-width:0;display:flex;flex-direction:column;align-items:flex-start;flex:1}
@@ -359,11 +357,10 @@ const css=`
 .th-sea .sea-one .sea-priv{position:relative;z-index:1;display:flex;align-items:center;gap:8px;width:fit-content;min-height:32px;margin:12px 0 0 calc(176px + var(--cg));font-size:13px;color:var(--muted);white-space:nowrap}
 .th-sea .sea-priv b{font-weight:600;color:var(--ink)}
 .th-sea .sea-one[data-m=mid] .sea-priv{margin-left:calc(112px + var(--cg));margin-top:6px}.th-sea .sea-one[data-m=slim] .sea-priv{margin-left:62px;min-height:44px}
-/* Only one project: drawn large, with the names of the other bots too */
+/* Only one project: drawn large */
 .th-sea [data-lay=solo],.th-sea [data-lay=none]{--st:204px;--gap:74px;--cg:44px}
 .th-sea [data-lay=solo] .sea-nm{font-size:19px;line-height:26px}
 .th-sea [data-lay=solo] .sea-name,.th-sea [data-lay=solo] .sea-fn{font-size:16px}
-.th-sea .sea-pals{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-top:10px;font-size:13px}
 .th-sea [data-lay=solo] .sea-body,.th-sea [data-lay=none] .sea-body{grid-template-columns:196px minmax(0,1fr)}
 .th-sea [data-lay=solo] .sea-heads{grid-template-columns:196px var(--st) minmax(0,1fr)}
 /* Four projects or more: smaller submarines, with the name on the right */
@@ -413,7 +410,7 @@ const css=`
 .th-sea [data-m=mid][data-lay=many]{--st:232px;--gap:36px}
 .th-sea [data-m=mid]:is([data-lay=solo],[data-lay=none]) .sea-body{margin-top:56px}
 /* Phone: upright */
-.th-sea [data-m=slim] :is(.sea-name,.sea-foldb,.sea-pal){min-height:44px}.th-sea [data-m=slim] .sea-pal{min-width:44px;justify-content:center}
+.th-sea [data-m=slim] :is(.sea-name,.sea-foldb){min-height:44px}
 .th-sea [data-m=slim] .sea-heads{display:none}
 .th-sea [data-m=slim] .sea-body{display:block}
 .th-sea [data-m=slim] .sea-root{display:flex;align-items:center;gap:14px;text-align:left}

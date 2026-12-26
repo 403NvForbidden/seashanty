@@ -5,6 +5,7 @@ import { isDeepSea, patchFor } from '../../src/ui/deep-sea.ts'
 import { wordsIn } from '../../src/ui/words.ts'
 import type { Page } from './browser.ts'
 import { Kit } from './kit.ts'
+import { drawn } from './only.ts'
 import { settings } from './worlds.ts'
 
 /** The settings after these presses, one after the other. */
@@ -40,7 +41,7 @@ describe('what a press sets', () => {
     assert.deepEqual(look(after(HIS, 'theme:sea', 'mode:dark', 'layout:topdown', 'theme:folder')), ['folder', 'dark', 'topdown', null])
     assert.deepEqual(patchFor(same, 'theme', 'deep'), {})
   })
-  test('nothing else is touched', () => {
+  drawn('nothing else is touched', () => {
     const deep = after(HIS, 'theme:deep')
     assert.deepEqual([patchFor(deep, 'side', 'line'), patchFor(deep, 'motion', 'on')], [{ side: 'line' }, { motion: 'on' }])
   })
@@ -50,7 +51,7 @@ const kit = await Kit.start()
 const chosen = (page: Page) => page.run(() => Array.from(document.querySelectorAll<HTMLElement>('.ov-theme [aria-pressed=true], .ov-layout [aria-pressed=true], .ov-mode [aria-pressed=true]')).map((one) => one.dataset.set))
 const row = (page: Page) => page.run(() => Array.from(document.querySelectorAll<HTMLElement>('.ov-theme button')).map((one) => [one.innerText.trim(), one.getAttribute('aria-pressed'), one.scrollWidth <= one.clientWidth]))
 
-test('in the gear, with the keyboard, in both languages: behind Sea, a button like the others', async () => {
+drawn('in the gear, with the keyboard, in both languages: behind Sea, a button like the others', async () => {
   if (!kit) return
   for (const lang of ['zh', 'en'] as const) {
     const words = wordsIn(lang)

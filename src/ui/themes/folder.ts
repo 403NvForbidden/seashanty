@@ -1,7 +1,7 @@
 // @ts-nocheck -- Untyped strings of HTML, checked in a browser by test/ui/drawings.test.ts.
 /* The folders theme: a bot is a rounded square, a project a folder with papers in it, a session a bubble, and envelopes run on the lines. */
 import type { ThemeParts } from '../drawing.ts'
-import { agentName, botVar, cutNames, esc, faceOf, kindOf, LOOSE, ME } from '../parts.ts'
+import { agentName, botVar, crew, cutNames, esc, faceOf, kindOf, LOOSE, ME } from '../parts.ts'
 import { words } from '../words.ts'
 
 const T = '.th-folder', ON = '.th-folder:is([data-motion=on],[data-motion=on] *)', DARK = '.th-folder[data-mode=dark]';
@@ -49,18 +49,18 @@ ${T} .fo-ses .dt{fill:var(--line)}
 ${T} .fo-ses{--gc:var(--muted);--gi:var(--bg)}
 ${T} .fo-ses:is([data-k=run],[data-k=fresh]){--gc:var(--run)}
 ${T} .fo-ses[data-k=stop]{--gc:var(--stop)}
-${T} .fo-ses[data-k=watch]{--gc:var(--watch)}
+${T} .fo-ses[data-k=watch]{--gc:var(--watch)}${T} .fo-ses[data-k=fail]{--gc:var(--ink)}
 ${T} .fo-ses[data-k=done]{--gc:var(--done)}
 ${T} .fo-ses:is([data-k=run],[data-k=fresh],[data-k=stop]) .bd{fill:var(--gc);stroke:var(--gc)}
 ${T} .fo-ses:is([data-k=run],[data-k=fresh],[data-k=stop]) .mk{stroke:var(--bg)}
 ${T} .fo-ses:is([data-k=run],[data-k=fresh],[data-k=stop]) .dt{fill:var(--bg)}
-${T} .fo-ses[data-k=watch] .bd{stroke:var(--watch);stroke-width:2.2}
+${T} .fo-ses:is([data-k=watch],[data-k=fail]) .bd{stroke:var(--gc);stroke-width:2.2}
 ${T} .fo-ses:is([data-k=done],[data-k=unknown]) :is(.bd,.mk){stroke:var(--muted)}
 ${T} .fo-ses:is([data-k=done],[data-k=unknown]) .dt{fill:var(--muted)}
 ${T} .fo-ses .bg0{fill:var(--gc);stroke:var(--bg)}
 ${T} .fo-ses .gl{fill:none;stroke:var(--gi);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 ${T} .fo-ses .gl .so{fill:var(--gi)}
-${T} .fo-ses.sm:is([data-k=done],[data-k=watch],[data-k=unknown]){--gi:var(--gc)}
+${T} .fo-ses.sm:is([data-k=done],[data-k=watch],[data-k=fail],[data-k=unknown]){--gi:var(--gc)}
 ${T} .fo-mark{display:inline-block;flex:none;vertical-align:middle;overflow:visible}
 ${T} .fo-mote .en{fill:var(--mote,var(--run));stroke:var(--bg);stroke-width:2}
 ${T} .fo-mote .fl{fill:none;stroke:var(--bg);stroke-width:1.5}
@@ -128,10 +128,6 @@ ${T} .fo-pj.thin .tx p{width:max-content;max-width:15em}
 ${T} .fo-pj p b{color:var(--ink);font-weight:600}
 ${T} [data-n=many] .fd{display:flex;gap:14px;align-items:center}
 ${T} [data-n=many] .fo-pj .tx{padding:2px 0 0}
-${T} .fo-pj p button.fo-lk{display:inline-block;min-height:24px;line-height:24px;padding:0 4px;margin:-3px -4px}
-${T} .fo-lk{color:var(--muted);text-decoration:underline;text-decoration-color:var(--hair);text-decoration-thickness:1px;text-underline-offset:4px;white-space:nowrap}
-${T} .fo-lk:hover{color:var(--ink);text-decoration-color:currentColor}
-${T} .fo-pj p button.fo-lk{text-decoration:underline;text-decoration-color:var(--hair)}
 
 /* Leaves */
 ${T} .fo-ls{grid-column:3;min-width:0;align-self:start}
@@ -147,7 +143,7 @@ ${T} .fo-st{display:inline-flex;align-items:center;padding:0 6px;border-radius:6
 ${T} [data-k=run]>.tx .fo-st{color:var(--run);background:var(--run-t)}
 ${T} [data-k=fresh]>.tx .fo-st{color:var(--bg);background:var(--run)}
 ${T} [data-k=stop]>.tx .fo-st{color:var(--stop);background:var(--stop-t)}
-${T} [data-k=watch]>.tx .fo-st{color:var(--watch);background:var(--watch-t)}
+${T} [data-k=watch]>.tx .fo-st{color:var(--watch);background:var(--watch-t)}${T} [data-k=fail]>.tx .fo-st{color:var(--ink);background:var(--watch-t)}
 ${T} .fo-lf.pile .nm{font-weight:400;display:inline-flex;align-items:center;gap:6px}
 ${T} .fo-lf{position:relative}${T} .fo-lf button.nm::after{content:"";position:absolute;inset:0;border-radius:8px}
 ${T} .fo-lf.pile .nm svg{width:10px;height:10px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -209,7 +205,6 @@ ${T} [data-fit=slim] .fo-pj h2{font-size:16px;line-height:22px}
 ${T} [data-fit=slim] .fo-pj.thin .tx p{width:auto}
 ${T} [data-fit=slim] .fo-ls{padding:8px 0 0 52px}
 ${T} [data-fit=slim] .fo-void{flex-direction:column;align-items:flex-start}
-${T} [data-fit=slim] .fo-pj p:has(.fo-lk){margin-block:-10px -7px}${T} [data-fit=slim] .fo-pj p button.fo-lk{min-height:44px;line-height:44px;margin:0 -4px}
 ${T} [data-fit=slim] .fo-lf button.nm{line-height:28px}
 ${T} [data-fit=slim] .fo-old li{height:40px}
 ${T} [data-fit=slim] .fo-old li button{line-height:38px}
@@ -291,7 +286,7 @@ function box(project, { w = 112, live = 0, slots, name = false } = {}) {
 
 const BUB = 'M8 2.500H28A6.500 6.500 0 0 1 34.500 9V17A6.500 6.500 0 0 1 28 23.500H15.500L8.800 28.300C8.200 28.700 7.400 28.300 7.400 27.500V23.400A6.500 6.500 0 0 1 1.500 17V9A6.500 6.500 0 0 1 8 2.500Z', BY = 13 / 30;
 const MARK = { codex: '<path class="mk" d="M11.500 8.800 16 13l-4.500 4.200M19 17.500h6"/>', claude: '<path class="mk" d="M22.300 9.300A5.600 5.600 0 1 0 22.300 16.700"/><circle class="dt" cx="18.600" cy="13" r="1.700"/>', other: '<path class="mk" d="M13.500 13h9M18 8.500v9"/>' };
-const GLY = { done: '<path d="M2.500 7.500 5.700 10.500 11.500 3.800"/>', run: '<path class="so" d="M4.300 3 11 7 4.300 11z" stroke-width="1.500"/>', watch: '<path d="M.800 7s2.300-4.200 6.200-4.200S13.200 7 13.200 7s-2.300 4.200-6.200 4.200S.800 7 .800 7z" stroke-width="1.600"/><circle class="pu so" cx="7" cy="7" r="1.900" stroke="none"/>', stop: '<path d="M4.200 2.800v8.400M9.800 2.800v8.400" stroke-width="3"/>', fresh: '<path d="M7 1.800v10.400M1.800 7h10.400"/>', unknown: '<path d="M4.400 4.900a2.600 2.600 0 1 1 3.900 2.300Q7 8 7 9.100M7 12v.100"/>' };
+const GLY = { done: '<path d="M2.500 7.500 5.700 10.500 11.500 3.800"/>', run: '<path class="so" d="M4.300 3 11 7 4.300 11z" stroke-width="1.500"/>', watch: '<path d="M.800 7s2.300-4.200 6.200-4.200S13.200 7 13.200 7s-2.300 4.200-6.200 4.200S.800 7 .800 7z" stroke-width="1.600"/><circle class="pu so" cx="7" cy="7" r="1.900" stroke="none"/>', stop: '<path d="M4.200 2.800v8.400M9.800 2.800v8.400" stroke-width="3"/>', fresh: '<path d="M7 1.800v10.400M1.800 7h10.400"/>', fail: '<path d="M3 3 11 11M11 3 3 11"/>', unknown: '<path d="M4.400 4.900a2.600 2.600 0 1 1 3.900 2.300Q7 8 7 9.100M7 12v.100"/>' };
 const mk = a => MARK[a] || MARK.other;
 // A small bubble (under 28) has the state itself in it; a large one the agent's mark, and a badge of at least 14px at the bottom right
 function session(s, { size = 30, badge = true } = {}) {
@@ -340,9 +335,8 @@ function render(root, ctx) {
   const forest = es.map(e => {
     const p = pj(e.p), others = p.private ? [] : p.bots.filter(b => b !== name), k = name + '|' + e.p;
     const slots = ctx.h.slots(e.p, name), all = p.sessions;
-    const with_ = !many && others.length ? `<p>${words.also} ${others.map(o => `<button class="fo-lk" data-bot="${esc(o)}" data-key="o-${esc(e.p + o)}">${esc(o)}</button>`).join(words.and)}</p>` : '';
     const cnt = e.n === all ? words.sessions(e.n) : words.sessionsOf(e.n, all);
-    return `<section class="fo-pj${e.hot ? ' lit' : ''}${e.list.some(s => kindOf(s) === 'stop') ? ' stuck' : ''}${e.thin ? ' thin' : ''}" data-p="${esc(e.p)}"><div class="fd">${box(p, { w: es.length === 1 ? 196 : many ? 78 : 132, slots })}<div class="tx"><h2 title="${esc(ctx.h.why(e))}">${esc(e.p)}</h2>${e.thin ? '' : `<p><b>${words.workspaces(p.workspaces)}</b></p>`}<p>${e.thin ? ctx.h.under(e) : cnt}</p>${with_}</div></div><ul class="fo-ls">${e.list.map(s => leaf(ctx, s)).join('')}${pileOf(ctx, e.done, 'done', k)}${pileOf(ctx, e.unknown, 'unknown', k + '|unknown')}</ul></section>`;
+    return `<section class="fo-pj${e.hot ? ' lit' : ''}${e.list.some(s => kindOf(s) === 'stop') ? ' stuck' : ''}${e.thin ? ' thin' : ''}" data-p="${esc(e.p)}"><div class="fd">${box(p, { w: es.length === 1 ? 196 : many ? 78 : 132, slots })}<div class="tx"><h2 title="${esc(ctx.h.why(e))}">${esc(e.p)}</h2>${e.thin ? '' : `<p><b>${words.workspaces(p.workspaces)}</b></p>`}<p>${e.thin ? ctx.h.under(e) : cnt}</p>${crew(ctx, others, e.p)}</div></div><ul class="fo-ls">${e.list.map(s => leaf(ctx, s)).join('')}${pileOf(ctx, e.done, 'done', k)}${pileOf(ctx, e.unknown, 'unknown', k + '|unknown')}</ul></section>`;
   }).join('') || `<div class="fo-void"><svg class="gh" viewBox="0 0 112 92" aria-hidden="true"><path d="${BK}"/><path style="fill:var(--bg)" d="${FT}"/></svg><p><b>${words.noProjectYet}</b>${words.willGrow}<br>${ctx.h.hang(name)}</p></div>`;
   const { fresh: f, running: r, needs: need } = ctx.h.counts(name);
   const cur = n => n === name;

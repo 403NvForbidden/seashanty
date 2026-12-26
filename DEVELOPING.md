@@ -10,6 +10,7 @@ is the same in every theme (`src/ui/app.ts`).
 | `src/worker.ts` | The background half: the rhythm, storage, the answers to the pages |
 | `src/protocol.ts` | What the pages and the worker say to each other |
 | `src/read.ts` | Runs the three Orca commands through an injected runner, checks every field used, drops conversation text and paths |
+| `src/where.ts` | Where Orca is on this Mac, or why nowhere |
 | `src/run.ts` | The only file that starts a process, and kills it at the timeout |
 | `src/model.ts` | Pure functions: owners, states, starts, folds, hidden, pinned and private projects, the snapshot |
 | `src/earlier.ts` | What an installation was called before. Empty: this plugin has always had its name |
@@ -20,6 +21,7 @@ is the same in every theme (`src/ui/app.ts`).
 | `src/ui/app.ts` | One page: what is in view, drawing it, and what a press does |
 | `src/ui/host.ts`, `src/ui/full-page.ts` | Where a page runs, and what the full page is made of. Another place can show the same page, only to look at: change either with that in mind |
 | `src/ui/link.ts`, `src/ui/follow.ts` | The page's side of the contract, and where the owner is |
+| `src/ui/cause.ts` | Why Orca cannot be read, in the few ways that differ for the owner |
 | `src/ui/graph.ts` | The one adapter from `Snapshot` to what the drawings use |
 | `src/ui/words.ts` | The words in the language in use. All of them are in `words-zh.ts` and `words-en.ts`; `tsc` fails when one of the two lacks a word. `word-parts.ts` is what both need |
 | `src/ui/themes/`, `layouts/`, `sides/` | The drawings. A theme is one file and one line in `themes/all.ts` |
@@ -51,7 +53,8 @@ orca plugin check . && orca plugin validate .
 
 The tests in `test/ui/` draw the pages in a headless browser. They need Node 22.13 or newer and a
 Chromium that is already there (from Playwright, Google Chrome, or the path in
-`PLUGIN_TEST_BROWSER`). Without one they print that the drawings were **not** checked, and pass.
+`PLUGIN_TEST_BROWSER`, and then no other). Without one they are reported as skipped. With
+`PLUGIN_TEST_NEEDS_BROWSER=1` a missing browser is an error.
 
 ## Languages
 
@@ -73,6 +76,8 @@ Chromium that is already there (from Playwright, Google Chrome, or the path in
   by its agent when only the name is missing, and the read goes on. Only a field that is missing on
   every row means that Orca changed its format.
 - After a restart, a sleep or a failed read, new sessions are only "found", never lit.
+- Orca's first answers after its start can lack sessions it still has. So those of the stored baseline are awaited (`waiting`) until a
+  read has them: only what was never there is new.
 - The page holds the 8 s of a start itself, from the first frame it drew, and draws it in one place.
   A page that was hidden or cut off lights only what was found less than 30 s ago.
 - Changes are stored first, one at a time, and only then shown. The state itself is never stored: it
@@ -93,6 +98,14 @@ Chromium that is already there (from Playwright, Google Chrome, or the path in
 - A look that was under way when the owner chose other private projects, or switched the times off, writes nothing.
 - Orca closes a database it does not need, and removes its `-wal` file. Such a one is read as `immutable`, without a
   lock, and again when it changed meanwhile.
+- A source whose file is not there, or has no table at all, is an Orca that has not begun with it: nothing is missing
+  then. One with other tables but not ours was changed, and one that was there a moment ago cannot be read.
+- What was read without a lock is handed on only after the check that nobody wrote meanwhile. Disturbed, or called broken
+  by SQLite, it is read once more at once.
+- `about.json` that is empty or makes no sense is set aside, and a new one begins (`mend`), with everything that is private by the
+  settings to hide again. One that only cannot be read just now is left alone: nothing is read or written until it can be.
+- `about.json` is changed only through `changeAbout`, by one copy of the plugin after the other. It is written before the
+  files are tidied. When it cannot be read nothing else is read or shown: it says what is private.
 - A source of the timeline whose fields changed is off, with one line in the log such as
   `timeline-off turns: turn_completed_at`; the others go on. Without the chats' turns, what the map sees at work
   stands in as an estimate.
@@ -100,5 +113,7 @@ Chromium that is already there (from Playwright, Google Chrome, or the path in
   without it). `import` is the path of a file with turns from before that Orca does not have any more, read at every
   start; what is known already is skipped. One JSON object a line: `v` (1), `session` and `workspace` (Orca's ids),
   `start` and `end` (ms), `state` (of an `interrupted` one 15 minutes count at most).
+- Old days are summed up together, by the clock of now, and all sums are written to `folding.json` before the first file is
+  replaced: a file has the name of the day it was in the time zone of then.
 - A day gets its sum when it is older than `days` and the plugin ran on seven days since, by their files or by
   `used` in `about.json`: one wrong clock must not cost a year. `used` holds the last eight, also while the times are off.

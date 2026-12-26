@@ -2,7 +2,10 @@ import { assert, test } from 'orca/testing'
 import { readFileSync } from 'node:fs'
 import { PAGE_EXTENSION, PLUGIN_ID, PLUGIN_LABEL, PLUGIN_NAME } from '../src/self.ts'
 import { wordsIn } from '../src/ui/words.ts'
-import { build, canServe, filesOf } from './ui/site.ts'
+import { build, canServe, filesOf, OLD_NODE } from './ui/site.ts'
+import { onlyIf } from './ui/only.ts'
+
+const served = onlyIf(canServe ? null : OLD_NODE)
 
 /** The folder of the times has this name, whatever the plugin is called. */
 const SHARED = 'Sea Shanty'
@@ -15,8 +18,7 @@ test('the id, the name and the ending of the page come from the manifest', () =>
   assert.match(PLUGIN_LABEL, /^[^/\\:]{1,64}$/)
   assert.match(PAGE_EXTENSION, /^\.[a-z]+$/)
 })
-test('no code says them a second time, so that a copy under another id finds its own data', () => {
-  if (!canServe) return
+served('no code says them a second time, so that a copy under another id finds its own data', () => {
   const files = [...new Set(['src/worker.ts', 'src/page.ts', 'src/panel.ts'].flatMap(filesOf))]
   assert.ok(files.includes('src/click.ts'))
   for (const path of files) {
@@ -27,7 +29,7 @@ test('no code says them a second time, so that a copy under another id finds its
 })
 test('words that have a name in them take it from there', () => {
   for (const words of [wordsIn('zh'), wordsIn('en')]) {
-    for (const text of [words.statusBar('Some Name', 0), words.statusBar('Some Name', 2), words.statusBarTip('Some Name', 'Some Name'), words.pageFailed('Some Name')]) {
+    for (const text of [words.statusBar('Some Name', 0, 0), words.statusBar('Some Name', 1, 2), words.statusBarTip('Some Name', 'Some Name'), words.statusBarTip('Some Name', 'Some Name', words.cannot.late.short), words.pageFailed('Some Name')]) {
       assert.match(text, /Some Name/)
       assert.ok(!text.includes('  '), text)
     }

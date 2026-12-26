@@ -5,6 +5,7 @@ import type { Layout, Theme } from '../../src/protocol.ts'
 import { words } from '../../src/ui/words.ts'
 import type { Page } from './browser.ts'
 import { inParallel, Kit, type Look } from './kit.ts'
+import { drawn } from './only.ts'
 
 const LAYOUTS = Object.keys(words.layouts) as Layout[]
 const THEMES = Object.keys(words.themes) as Theme[]
@@ -68,9 +69,9 @@ async function same(looks: { name: string; look: Look }[]): Promise<void> {
 
 describe('after the window changed its width', () => {
   for (const layout of LAYOUTS) {
-    test(`all bots, ${layout}`, () => same([{ name: layout, look: { fixture: 'busy', view: 'all', settings: { layout } } }]))
+    drawn(`all bots, ${layout}`, () => same([{ name: layout, look: { fixture: 'busy', view: 'all', settings: { layout } } }]))
   }
-  test('one bot, every theme', () => same(THEMES.map((theme) => ({ name: theme, look: { fixture: 'busy', view: 'one', settings: { theme } } }))))
+  drawn('one bot, every theme', () => same(THEMES.map((theme) => ({ name: theme, look: { fixture: 'busy', view: 'one', settings: { theme } } }))))
 })
 
 test('ends', () => kit?.close())

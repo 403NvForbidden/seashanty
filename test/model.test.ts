@@ -4,7 +4,6 @@ import {
   applyAdjustments,
   applyBots,
   applyWorktrees,
-  blockedElsewhere,
   buildSnapshot,
   cleanLabel,
   cleanSessionName,
@@ -12,6 +11,7 @@ import {
   emptyAdjustments,
   emptyStarts,
   isShown,
+  markAllViewed,
   markViewed,
   parseAdjustments,
   startsAfter,
@@ -21,12 +21,13 @@ import {
   type Overview
 } from '../src/model.ts'
 import { createReader, parseBots, parseWorktrees } from '../src/read.ts'
-import type { Change, PrivateProjectView, ProjectView, Snapshot } from '../src/types.ts'
+import type { Change, PrivateProjectView, ProjectView, Snapshot, StartEvent } from '../src/types.ts'
 import {
   answer,
   botId,
   bots,
   CONFIG,
+  HERE,
   LEAK,
   one,
   pane,
@@ -129,24 +130,37 @@ test('states come from the main agent', () => {
         { n: 4, state: 'done', monitoring: true },
         { n: 5, state: 'done' },
         { n: 6, state: null },
-        { n: 7, state: 'something new' }
+        { n: 7, state: 'something new' },
+        { n: 8, state: 'done', failed: 'both' },
+        { n: 9, state: 'done', failed: 'outcome' },
+        { n: 10, state: 'done', failed: 'activity' },
+        // It goes on, waits, or something it started still runs: that counts more than how its last turn ended.
+        { n: 11, state: 'working', failed: 'activity' },
+        { n: 12, state: 'blocked', failed: 'activity' },
+        { n: 13, state: 'done', monitoring: true, failed: 'both' }
       )
     )
   )
   const project = open(snapshot)
   const states = [...project.active, ...project.done, ...project.unknown].map(({ name, state }) => `${name} ${state}`)
   assert.deepEqual(states, [
+    'session 12 stopped',
     'session 3 stopped',
     'session 2 stopped',
+    'session 10 failed',
+    'session 9 failed',
+    'session 8 failed',
+    'session 11 working',
     'session 1 working',
+    'session 13 watching',
     'session 4 watching',
     'session 5 done',
     'session 7 unknown',
     'session 6 unknown'
   ])
-  assert.equal(project.sessions, 7)
-  assert.equal(bot(snapshot, 1).working, 1)
-  assert.equal(bot(snapshot, 1).stopped, 2)
+  assert.equal(project.sessions, 13)
+  assert.equal(bot(snapshot, 1).working, 2)
+  assert.equal(bot(snapshot, 1).stopped, 3)
 })
 
 test('order: stopped, just started, working, watching; folds newest first; each session once', () => {
@@ -604,17 +618,78 @@ test('two starts at once; an old session working again is not one', () => {
   assert.deepEqual(bot(buildSnapshot(time.state), 1).unseenStarts, [1, 2])
 })
 
-test('a session closed and reopened starts again, under a new id', () => {
+test('a session closed and reopened starts again, under a new id, once its first start was looked at', () => {
   const time = timeline()
   time.read(one({ n: 1 }))
   time.read(one({ n: 1 }, { n: 2 }))
   time.read(one({ n: 1 }))
+  // Not looked at yet: still one new session.
+  time.read(one({ n: 1 }, { n: 2 }))
+  assert.deepEqual([buildSnapshot(time.state).starts.unseen, startedIn(time.state)], [1, []])
+  time.state = markAllViewed(time.state, 1)
+  time.read(one({ n: 1 }))
   time.read(one({ n: 1 }, { n: 2 }))
   assert.deepEqual(startedIn(time.state), [sessionId(2)])
   assert.deepEqual(startsAfter(time.state.starts, 0).events.map((event) => [event.id, event.sessionKey]), [
-    [1, sessionId(2)],
     [2, sessionId(2)]
   ])
+})
+
+/** Orca was closed and opened: the plugin has only what it stored. */
+const restart = (state: Overview): Overview =>
+  applyBots(createOverview(CONFIG, { starts: JSON.parse(JSON.stringify(storedStarts(state.starts))) }), { status: 'complete', data: bots(3) }, {}, 1)
+
+test('after a restart Orca answers before it has its sessions again: none of them is new, however often', () => {
+  let time = timeline()
+  time.read(one({ n: 1 }, { n: 2 }, { n: 3 }))
+  for (let n = 0; n < 3; n++) {
+    const again = timeline()
+    again.state = restart(time.state)
+    // None at all, twice; then one by one.
+    for (const [i, now] of [[], [], [{ n: 2 }], [{ n: 2 }, { n: 3 }], [{ n: 1 }, { n: 2 }, { n: 3 }]].entries()) {
+      again.read(one(...now), { after: i ? 10_000 : 60_000 })
+      assert.deepEqual([startedIn(again.state), buildSnapshot(again.state).starts.unseen], [[], 0], `restart ${n}, read ${i}`)
+    }
+    assert.deepEqual(again.state.starts.waiting, [])
+    time = again
+  }
+  // Closed for good and opened again later: that is a start as ever.
+  time.read(one({ n: 1 }), { after: 10_000 })
+  assert.deepEqual(startedIn(time.read(one({ n: 1 }, { n: 2 }))), [sessionId(2)])
+})
+
+test('a session that began while Orca was closed counts once, whenever it comes and however often Orca restarts', () => {
+  const time = timeline()
+  time.read(one({ n: 1 }))
+  let { state } = time
+  for (let n = 0; n < 3; n++) {
+    const again = timeline()
+    again.state = restart(state)
+    again.read(one(), { after: 60_000 })
+    again.read(one({ n: 1 }, { n: 4 }), { after: 10_000 })
+    assert.deepEqual(startsAfter(again.state.starts, 0).events.map((event) => event.sessionKey), [sessionId(4)])
+    state = again.state
+  }
+})
+
+test('one mark for each session, also of those an earlier version stored', () => {
+  const time = timeline()
+  time.read(one({ n: 1 }))
+  time.read(one({ n: 1 }, { n: 2 }, { n: 3 }))
+  const stored = storedStarts(time.state.starts)
+  const [first, second] = stored.events as [StartEvent, StartEvent]
+  const { starts } = createOverview(CONFIG, { starts: { ...stored, lastId: 4, events: [first, second, { ...first, id: 3 }, { ...first, id: 4 }] } })
+  assert.deepEqual(starts.events, [second, { ...first, id: 4 }])
+})
+
+test('nothing of a private project is awaited after a restart', () => {
+  const time = timeline()
+  time.read(one({ n: 1 }, { n: 2 }))
+  const locked = rebuild(time.state, { ...CONFIG, privateProjects: [{ key: projectId(1), name: 'project 1' }] })
+  const first = read(locked, one())
+  assert.equal(first.starts.waiting.length, 2)
+  const then = read(first, one({ n: 1 }), 2)
+  assert.deepEqual([then.starts.waiting, then.starts.baseline?.sessionKeys], [[sessionId(2)], [sessionId(2)]])
 })
 
 test('a failed or truncated read in between: the baseline stays, new sessions are only found', () => {
@@ -772,7 +847,7 @@ test('a changed bot list is a format change too', () => {
   assert.deepEqual([snapshot.status, snapshot.projects, snapshot.bots], ['unreadable', [], []])
 })
 
-test('等你拍板: a failed or incomplete count is unknown, not 0 and not exact', () => {
+test('等你: a failed or incomplete count is unknown, not 0 and not exact', () => {
   const state = applyBots(
     timeline().state,
     { status: 'complete', data: bots(3) },
@@ -847,18 +922,6 @@ test('the samples give a picture, the session a bot sent out included', () => {
   assert.equal(snapshot.bots.reduce((sum, entry) => sum + (entry.working ?? 0), 0), 1)
 })
 
-test('the red dot: stopped sessions of the same bot, outside the workspace in view', () => {
-  const snapshot = buildSnapshot(
-    timeline().read([
-      { n: 1, project: 1, owner: 1, sessions: [{ n: 1, state: 'blocked' }] },
-      { n: 2, project: 2, owner: 1, sessions: [{ n: 2, state: 'blocked' }] },
-      { n: 3, project: 2, owner: 2, sessions: [{ n: 3, state: 'blocked' }] }
-    ])
-  )
-  const here = open(snapshot, 1).workspaces[0]?.key ?? null
-  assert.deepEqual(blockedElsewhere(snapshot, botId(1), here).map((spot) => spot.sessionKey), [sessionId(2)])
-})
-
 // ---- Privacy ----
 
 test('no conversation text, path or private session name comes out or is logged', async () => {
@@ -888,7 +951,7 @@ test('no conversation text, path or private session name comes out or is logged'
       if (args[1] === 'list') return { kind: 'ok', stdout: JSON.stringify(answer({ bots: bots(2), note: `${LEAK}-bots` })) }
       const items = [{ status: 'needs_you', title: `${LEAK}-title`, question: { text: `${LEAK}-question` } }]
       return { kind: 'ok', stdout: JSON.stringify(answer({ botId: args[4], items, nextCursor: null })) }
-    }, {})
+    }, {}, HERE)
     const time = timeline()
     time.state = applyBots(time.state, await reader.bots(), await reader.needsYou([botId(1), botId(2)]), 2)
     for (stdout of [good, ...broken, good]) {

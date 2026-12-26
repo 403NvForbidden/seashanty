@@ -1,11 +1,12 @@
 // The pages on the real worker: its requests, pushes and storage, on the made-up Orca of the
 // worker's own tests. What is checked here is that the two halves fit.
-import { assert, describe, test } from 'orca/testing'
+import { assert, describe } from 'orca/testing'
 import { LEAK, projectId, type FakeSession, type FakeWorkspace } from '../orca.ts'
 import { codeOf, png } from '../png.ts'
 import { apiId, botId, fresh, homeId, sessionId, start } from '../world.ts'
 import { words } from '../../src/ui/words.ts'
 import { findBrowser, launch, type Page } from './browser.ts'
+import { drawn as inBrowser } from './only.ts'
 import { canServe, serve } from './site.ts'
 
 const spaces = (): FakeWorkspace[] => [
@@ -74,7 +75,7 @@ const drawn = (each: Page) =>
   }, FACE)
 
 describe('on the real worker', () => {
-  test('the page: draws, opens, adjusts and remembers; nothing leaks', async () => {
+  inBrowser('the page: draws, opens, adjusts and remembers; nothing leaks', async () => {
     const on = await stage()
     if (!on) return
     const page = await on.open('page')
@@ -105,7 +106,7 @@ describe('on the real worker', () => {
     await on.close()
   })
 
-  test('a session that starts is lit within the next read, on the page that is open', async () => {
+  inBrowser('a session that starts is lit within the next read, on the page that is open', async () => {
     const on = await stage()
     if (!on) return
     const page = await on.open('page')
@@ -119,7 +120,7 @@ describe('on the real worker', () => {
     await on.close()
   })
 
-  test('a session that has no name yet is lit with its agent, then gets its name, and lights once', async () => {
+  inBrowser('a session that has no name yet is lit with its agent, then gets its name, and lights once', async () => {
     const on = await stage()
     if (!on) return
     const page = await on.open('page')
@@ -142,7 +143,7 @@ describe('on the real worker', () => {
     await on.close()
   })
 
-  test('a new picture and a new name show by themselves, in the page and in the sidebar', async () => {
+  inBrowser('a new picture and a new name show by themselves, in the page and in the sidebar', async () => {
     const on = await stage()
     if (!on) return
     const page = await on.open('page')
@@ -186,7 +187,7 @@ describe('on the real worker', () => {
     await on.close()
   })
 
-  test('orders in which Orca can write: the code first, and two pictures in a row; never a letter between', async () => {
+  inBrowser('orders in which Orca can write: the code first, and two pictures in a row; never a letter between', async () => {
     const on = await stage()
     if (!on) return
     const [red, green, blue] = [png({ ground: [200, 40, 40, 255] }), png({ ground: [30, 180, 60, 255] }), png({ ground: [30, 60, 200, 255] })]
@@ -239,7 +240,7 @@ describe('on the real worker', () => {
     await on.close()
   })
 
-  test('the sidebar: in a bot’s chat, in a session, in the private project', async () => {
+  inBrowser('the sidebar: in a bot’s chat, in a session, in the private project', async () => {
     const on = await stage()
     if (!on) return
     const page = await on.open('panel', homeId(1))

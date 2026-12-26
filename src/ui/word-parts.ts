@@ -1,7 +1,7 @@
 // What the words of every language share, and which languages there are.
 
 /** What a session shows. `fresh` is just started: lit by the page for 8 s, over its real state. */
-export type Kind = 'stop' | 'fresh' | 'run' | 'watch' | 'unknown' | 'done'
+export type Kind = 'stop' | 'fresh' | 'fail' | 'run' | 'watch' | 'unknown' | 'done'
 /** "?": not known now. It is truthy, so "only write what is not zero" keeps it. */
 export type Count = number | '?'
 

@@ -1,7 +1,7 @@
 // @ts-nocheck -- Untyped strings of HTML, checked in a browser by test/ui/drawings.test.ts.
 /* Shelves: a project is a shelf with a cell for each workspace, a session a small dark square, and envelopes run along the lines. */
 import type { ThemeParts } from '../drawing.ts'
-import { agentName, botVar, esc, faceOf, kindOf, LOOSE, ME } from '../parts.ts'
+import { agentName, botVar, crew, esc, faceOf, kindOf, LOOSE, ME } from '../parts.ts'
 import { words } from '../words.ts'
 
 const T='.th-grid', ON='.th-grid[data-motion=on]', LOOP='.th-grid[data-motion=on]:not([data-live="0"])';
@@ -46,7 +46,7 @@ ${T} .sf-page *{box-sizing:border-box}
 ${T} :where(.sf-page) :where(h1,h2,p,ul){margin:0;padding:0;list-style:none}
 ${T} :where(.sf-page) button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:left;cursor:pointer}
 ${T} .sf-page button:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:6px}
-${T} :is(.k-run,.k-fresh){color:var(--run)}${T} .k-stop{color:var(--stop)}${T} .k-unknown{color:var(--muted)}${T} .k-watch{color:var(--watch)}${T} .k-done{color:var(--done)}
+${T} :is(.k-run,.k-fresh){color:var(--run)}${T} .k-stop{color:var(--stop)}${T} .k-unknown{color:var(--muted)}${T} .k-watch{color:var(--watch)}${T} .k-fail{color:var(--ink)}${T} .k-done{color:var(--done)}
 ${T} .sf-stage{position:relative;flex:1 0 auto;display:grid;grid-template-columns:230px minmax(0,1fr);column-gap:28px}
 ${T} .sf-wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 ${T} .sf-wires path{fill:none}
@@ -95,10 +95,6 @@ ${T} .sf-unit{align-items:start}
 ${T} .sf-name{display:block;font-size:16px;line-height:22px;font-weight:700;margin-bottom:5px;white-space:nowrap}
 ${T} .sf-meta{font-size:12px;line-height:18px;color:var(--muted);margin-top:6px;white-space:nowrap}
 ${T} .sf-meta b{color:var(--ink);font-weight:600}
-${T} .sf-page .sf-link{display:inline-block;min-height:24px;line-height:24px;padding:0 4px;margin:-3px -4px}
-${T} .sf-link{color:var(--muted);text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:3px}
-${T} .sf-page .sf-link{color:var(--muted)}
-${T} .sf-page .sf-link:hover{color:var(--ink);text-decoration-color:currentColor}
 ${T} .sf-leaves{display:flex;flex-direction:column;gap:6px;min-width:0}
 ${T} .sf-leaf{display:flex;align-items:center;gap:14px;min-height:50px;width:100%;min-width:0}
 ${T} .sf-ico{width:36px;flex:none;display:grid;place-items:center}
@@ -176,7 +172,6 @@ ${T} .m-small .sf-leaves{margin-top:10px;padding-left:32px}
 ${T} .m-small .sf-meta{padding-left:24px}
 ${T} .m-small .sf-none{margin-left:62px}
 ${T} .m-small :is(.sf-old button,.sf-priv){min-height:44px}
-${T} .m-small .sf-link{min-height:44px;line-height:44px;margin:-10px -4px;padding:0 6px}
 ${T} .m-small .sf-bot .r{gap:0 6px}${T} .m-small .sf-bot .need:not(:last-child) u{display:none}
 /* Just started: the rest fades (words only turn grey and can still be read) */
 ${T} :not(.settle)>.dim .sf-unit:not(.hot,.has-stop) .sf-box,${T} :not(.settle)>.dim .sf-leaf:not(.fresh,.is-stop) .sf-ico{opacity:.35}
@@ -228,6 +223,7 @@ function badge(k){
   if(k==='fresh') return disc('var(--run)')+`<path d="M25 21.500v7M21.500 25h7" ${l}/>`;
   if(k==='run') return `<circle cx="25" cy="25" r="9" fill="var(--bg)"/><circle cx="25" cy="25" r="5.900" fill="var(--run)"/><path class="sf-spin" d="M25 17.200a7.800 7.800 0 0 1 7.800 7.800" fill="none" stroke="var(--run)" stroke-width="1.800" stroke-linecap="round"/><path d="M23.300 21.900v6.200l5-3.100Z" fill="var(--bg)" stroke="var(--bg)" stroke-width=".8" stroke-linejoin="round"/>`;
   if(k==='watch') return `<rect x="14" y="17.500" width="22" height="15" rx="7.500" fill="var(--bg)"/><path d="M16 25c2.500-4 5.500-5.800 9-5.800s6.500 1.800 9 5.800c-2.500 4-5.500 5.800-9 5.800S18.500 29 16 25Z" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.800" stroke-linejoin="round"/><circle class="sf-iris" cx="25" cy="25" r="2.600" fill="var(--ink)"/>`;
+  if(k==='fail') return disc('var(--ink)')+`<path d="M22.300 22.300l5.400 5.400M27.700 22.300l-5.400 5.400" ${l}/>`;
   if(k==='unknown') return `<circle cx="25" cy="25" r="8.500" fill="var(--bg)"/><circle cx="25" cy="25" r="6.700" fill="var(--bg)" stroke="var(--muted)" stroke-width="1.600"/><path d="M22.900 23.300a2.100 2.100 0 1 1 3.100 1.900c-.8.400-1 .8-1 1.500M25 28.700v.1" fill="none" stroke="var(--ink)" stroke-width="1.700" stroke-linecap="round"/>`;
   return disc('var(--done)')+`<path d="M21.700 25.200l2.400 2.400 4.300-4.900" ${l}/>`;
 }
@@ -302,7 +298,7 @@ function render(root,ctx){
     const c=counts(n), q=nums(c,c.unseen,c.fresh,n), lab=esc(n+(q.say?words.comma+q.say:''));
     return `<button class="sf-bot${c.fresh?' fresh':''}" title="${lab}" aria-label="${lab}" data-bot="${esc(n)}" data-key="b-${esc(n)}" aria-current="${n===P.bot}">${avatar(n,{size:AZ})}<span class="sf-two"><span class="n">${esc(n)}</span>${q.html?`<span class="r">${q.html}</span>`:''}</span></button>`;
   };
-  const me=`<div class="sf-bot">${avatar(ME,{size:AZ})}<span class="sf-two"><span class="n">${esc(RAW.owner.name)}</span>${RAW.owner.needs_you_total?`<span class="r"><span class="need">${words.waiting(RAW.owner.needs_you_total,'u')}</span></span>`:''}</span></div>`;
+  const me=`<div class="sf-bot">${avatar(ME,{size:AZ})}<span class="sf-two"><span class="n">${esc(RAW.owner.name)}</span>${RAW.owner.needs_you_total||RAW.owner.stopped?`<span class="r">${RAW.owner.needs_you_total?`<span class="need">${words.waiting(RAW.owner.needs_you_total,'u')}</span>`:''}${RAW.owner.stopped?`<span class="k-stop" title="${words.stopped(RAW.owner.stopped)}">${BARS}${words.short(RAW.owner.stopped)}</span>`:''}</span>`:''}</span></div>`;
   const rail=`<nav class="sf-rail" aria-label="${words.pickBot}"><div class="sf-pair">${me}${D.chief.map(rowOf).join('')}</div>${D.best.B.map(rowOf).join('')}${rowOf(LOOSE)}${D.idle.length?`<div class="sf-grp">${words.noProject}</div>`:''}${D.idle.map(rowOf).join('')}<p class="sf-grp">${ctx.h.botsRunning()}</p></nav>`;
   const bw=mode==='small'?132:dense?(mode==='mid'?76:92):solo?(mode==='mid'?176:228):mode==='mid'?136:188, big=mode!=='small'&&!dense, S=solo&&mode==='wide'?42:dense?32:36;
   let i=0;
@@ -310,8 +306,8 @@ function render(root,ctx){
     const p=find(RAW.projects,e.p), others=p.private?[]:p.bots.filter(x=>x!==b.name), now=e.list||[], done=e.done||[], k=P.bot+'|'+e.p, tot=totalOf(e.p);
     const leaf=s=>{const kd=kindOf(s);return `<li data-leaf data-kind="${kd}"><button class="sf-leaf${kd==='fresh'?' fresh':''} is-${kd}" style="--i:${i++}" title="${esc(ctx.h.tip(s))}" data-ses="${esc(s.name)}" data-sid="${esc(s.id)}" data-key="s-${esc(s.id)}"><span class="sf-ico">${session(s,{size:S})}</span><span class="sf-txt"><span class="nm">${esc(s.name)}</span><span class="ln">${kd==='fresh'?`<span class="sf-tag">${words.state.fresh}</span>`:`<b class="k-${kd}">${words.state[kd]}</b>`}<span>${esc(agentName(s.agent))}</span><span>${words.ago(s.hours)}</span></span></span></button></li>`};
     const fold=(l,kd,key)=>{if(!l.length)return '';const open=isOpen(key);return `<li data-leaf data-kind="${kd}"><button class="sf-leaf sf-fold" style="--i:${i++}" data-old="${esc(key)}" data-key="old-${esc(key)}" aria-expanded="${open}"><span class="sf-ico">${pile(l,now.length?32:S,kd)}</span><span class="sf-txt"><span class="nm"><b>${words.folded(words.state[kd],l.length)}</b><svg class="sf-chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.500 4.500L6 8l3.500-3.500" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ln">${l.length>1?words.latestOne+' ':''}${words.ago(Math.min(...l.map(s=>s.hours)))}</span></span></button>${open?`<ul class="sf-old">${l.map(s=>`<li><button title="${esc(ctx.h.tip(s))}" data-ses="${esc(s.name)}" data-sid="${esc(s.id)}" data-key="s-${esc(s.id)}">${mark(s.agent,{size:18})}<span class="nm">${esc(s.name)}</span><span class="ago">${words.ago(s.hours)}</span></button></li>`).join('')}</ul>`:''}</li>`};
-    const share=others.map(o=>`<button class="sf-link" data-bot="${esc(o)}" data-key="o-${esc(e.p+o)}">${esc(o)}</button>`).join(words.and);
-    const meta=e.thin?`${ctx.h.under(e)}${share?`<br>${words.also} ${share}`:''}`:dense?`${words.workspaces(p.workspaces,'b')}<br>${(free?words.looseOf:words.countOf)(e.n,tot,'b')}`:`${words.sessionsOf(e.n,tot,'b')}<br>${words.workspaces(p.workspaces,'b')}${share?`<br>${words.also} ${share}`:''}`;
+    const share=crew(ctx,others,e.p);
+    const meta=e.thin?`${ctx.h.under(e)}${share}`:dense?`${words.workspaces(p.workspaces,'b')}<br>${(free?words.looseOf:words.countOf)(e.n,tot,'b')}${share}`:`${words.sessionsOf(e.n,tot,'b')}<br>${words.workspaces(p.workspaces,'b')}${share}`;
     return `<section class="sf-unit${now.some(s=>s.fresh)?' hot':''}${now.some(s=>kindOf(s)==='stop')?' has-stop':''}${e.thin?' thin':''}" data-p="${esc(e.p)}"><div class="sf-cell"><span class="sf-name" title="${esc(ctx.h.why(e))}">${esc(e.p)}</span>${box(p,{w:bw,slots:slots(e.p,P.bot)})}<div class="sf-meta">${meta}</div></div><ul class="sf-leaves">${now.map(leaf).join('')+fold(e.unknown||[],'unknown',k+'|unknown')+fold(done,'done',k)}</ul></section>`;
   }).join('');
   const none=`<section class="sf-unit"><div class="sf-cell"><svg class="sf-ghost" width="${bw}" height="${r1(bw*.4)}" viewBox="0 0 200 80" aria-hidden="true"><g fill="none" stroke="var(--quiet)" stroke-width="2.500" stroke-dasharray="7 6" stroke-linecap="round"><path d="M2 3h196M8 3v66h184V3M69 3v66M131 3v66M26 69v9M174 69v9"/></g></svg><p class="sf-none">${words.noProjectYet}<br>${words.willGrow}<br>${ctx.h.hang(b.name)}</p></div></section>`;

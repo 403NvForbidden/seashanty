@@ -45,10 +45,10 @@ export const timeCss = `
 .tl .cell b{overflow:hidden;text-overflow:ellipsis}.tl .cell svg{flex:none}
 .tl button.cell:hover b{text-decoration:underline;text-underline-offset:4px}
 .tl .cell.pin{font-size:13px;gap:5px}
-.tl .chip{z-index:3;display:flex;align-items:center;gap:8px;height:32px;padding:0 10px 0 8px;border:1px solid color-mix(in srgb,var(--st) 55%,var(--hair));border-radius:9px;background:color-mix(in srgb,var(--st) 6%,var(--panel));--st:var(--watch)}
-.tl .chip b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}.tl .chip em{font-style:normal;font-size:12px;font-weight:600;color:var(--st);white-space:nowrap}
+.tl .chip{z-index:3;display:flex;align-items:center;gap:7px;height:34px;padding:0 6px 0 7px;border:1px solid color-mix(in srgb,var(--st) 55%,var(--hair));border-radius:9px;background:color-mix(in srgb,var(--st) 6%,var(--panel));--st:var(--watch)}
+.tl .chip b{flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere;font-size:13px;line-height:15px}.tl-sheet .chip em{display:none}.tl .chip em{font-style:normal;font-size:12px;font-weight:600;color:var(--st);white-space:nowrap}
 .tl .chip svg{flex:none;display:block}.tl .chip:hover{border-color:var(--st)}
-.tl .chip:is([data-kind=run],[data-kind=fresh]){--st:var(--run)}.tl .chip[data-kind=stop]{--st:var(--stop);border:2px solid var(--stop);padding:0 9px 0 7px}
+.tl .chip[data-kind=fail]{--st:var(--ink)}.tl .chip:is([data-kind=run],[data-kind=fresh]){--st:var(--run)}.tl .chip[data-kind=stop]{--st:var(--stop);border:2px solid var(--stop);padding:0 5px 0 6px}
 /* What waits for the owner */
 .tl .wl{display:flex;align-items:center;gap:7px;color:var(--wait);white-space:nowrap}.tl .wl b{font-size:16px;line-height:21px}
 .tl .wn{font-size:12px;line-height:15px;font-weight:600;color:var(--wait)}
@@ -96,7 +96,8 @@ export const timeCss = `
 .tl-block .w{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .tl .tl-more{display:grid;place-items:center;border-radius:50%;border:1px solid var(--muted);font-size:12px;font-weight:600}
 .tl .tl-end{display:grid;place-items:center;border-radius:50%;border:3px solid var(--k,var(--watch));background:color-mix(in srgb,var(--k,var(--watch)) 14%,var(--bg))}
-.tl-end:is([data-k=run],[data-k=fresh]),.tl-to:is([data-k=run],[data-k=fresh]){--k:var(--run)}.tl-end[data-k=stop],.tl-to[data-k=stop]{--k:var(--stop)}.tl-end.me{outline:3px solid var(--c);outline-offset:2px}
+.tl-end:is([data-k=run],[data-k=fresh]),.tl-to:is([data-k=run],[data-k=fresh]){--k:var(--run)}.tl-end[data-k=stop],.tl-to[data-k=stop]{--k:var(--stop)}.tl-end[data-k=fail],.tl-to[data-k=fail]{--k:var(--ink)}.tl-end.me{outline:3px solid var(--c);outline-offset:2px}
+.tl-stops{container-type:inline-size;display:grid;gap:10px;margin:8px 14px 4px 58px}.tl .tl-plus{justify-self:start;min-width:24px;height:24px;color:var(--stop);font-size:13px;font-weight:600}
 .tl .tl-to{stroke:var(--k,var(--watch));stroke-width:3}
 .tl-rest{font-size:12px;line-height:16px;margin:8px 8px 0}
 .tl-under>.tabs{margin:10px 6px 0}.tl-under>.tabs button{flex:1;height:36px;padding:0;text-align:center}

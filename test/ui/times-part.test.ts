@@ -4,10 +4,11 @@ import './zone.ts'
 import { assert, describe, test } from 'orca/testing'
 import type { TimelineDay } from '../../src/protocol.ts'
 import { boundsOf, moveDay, type Line } from '../../src/timeline/lines.ts'
-import { words } from '../../src/ui/words.ts'
+import { words, wordsIn } from '../../src/ui/words.ts'
 import type { Page } from './browser.ts'
 import { at, dayOf, job, key, NOW, reads, timeline, today, TODAY, turns, yesterday } from './days.ts'
 import { inParallel, Kit } from './kit.ts'
+import { drawn } from './only.ts'
 import { pages, type More } from './times-kit.ts'
 import { busy, fixtureOf, overviewOf, type Fixture, type World } from './worlds.ts'
 
@@ -42,14 +43,14 @@ const sumOf = (page: Page, bot: string, project: string) =>
   page.run((label) => document.querySelector(`.hit[data-key="${label}"]`)?.getAttribute('aria-label') ?? null, `l-${project}-${bot}`)
 
 describe('a part of the day', () => {
-  test('work handed out to a hidden project counts nowhere: the header and the cards say the same', () => {
+  drawn('work handed out to a hidden project counts nowhere: the header and the cards say the same', () => {
     const lines = [...tide(TODAY, [[[9, 0], 30]]), job(TODAY, TIDE, 'kite', 'p-shore', [9, 0], [9, 30]), { ...job(TODAY, 'x', 'kite', 'p-lantern', [9, 5], [9, 20]), session: null } as Line]
     const world = { ...busy, changes: [{ kind: 'hidden' as const, key: 'p-lantern', on: true }] }
     return on({ view: 'one', more: timeline({ [TODAY]: dayOf(TODAY, { lines }) }, world) }, async (page) => {
-      for (const query of ['.who', '.card']) assert.ok((await textOf(page, query)).includes(T.given(1, 1)), await textOf(page, query))
+      for (const query of ['.who', '.card']) assert.ok((await textOf(page, query)).includes(T.given(1, 1, 0)), await textOf(page, query))
     })
   })
-  test('the hours go on answering where nothing is in view', () =>
+  drawn('the hours go on answering where nothing is in view', () =>
     on({ view: 'one', more: with_(dayOf(TODAY, { lines: tide(TODAY, [[[9, 0], 60], [[14, 0], 60]]) })) }, async (page) => {
       await page.click('[data-tl="range:day"]')
       // To the evening, where the bot did nothing.
@@ -67,7 +68,7 @@ describe('a part of the day', () => {
       await settle(page)
       assert.equal(await hours(page), T.fromTo('00:00', '00:00'))
     }))
-  test('the line of short sessions counts those in view', () => {
+  drawn('the line of short sessions counts those in view', () => {
     const lines = [...tide(TODAY, [[[9, 0], 20]]), ...turns(TODAY, 's1', 'kite', 'p-shore', 'a', [[[9, 5], 0.5]]), ...turns(TODAY, 's2', 'kite', 'p-shore', 'b', [[[14, 0], 0.5]])]
     return on({ view: 'one', more: with_(dayOf(TODAY, { lines })) }, async (page) => {
       assert.ok((await textOf(page)).includes(T.tiny(2)))
@@ -76,7 +77,7 @@ describe('a part of the day', () => {
       assert.ok(text.includes(T.tiny(1)) && !text.includes(T.tiny(2)), `${await hours(page)} ${text}`)
     })
   })
-  test('the page of a session tells all of its day, from a burst and from every range', () =>
+  drawn('the page of a session tells all of its day, from a burst and from every range', () =>
     inParallel(['burst', 'h3', 'work', 'wheel'], (from) =>
       on({ view: 'one' }, async (page) => {
         const open = `.hit[data-tl="session:${TIDE} p-shore"]`
@@ -91,7 +92,7 @@ describe('a part of the day', () => {
         assert.deepEqual([await titleOf(page), await textOf(page)], whole, from)
       })))
 
-  test('zoomed out again after a burst: every row and sum of the hours that are in view now', () =>
+  drawn('zoomed out again after a burst: every row and sum of the hours that are in view now', () =>
     on({}, async (page) => {
       const before = [await titleOf(page), await sumOf(page, '纸鸢工坊', 'shoreline'), await sumOf(page, T.goneBot, 'sunken-wreck')]
       await page.click('.card')
@@ -103,7 +104,7 @@ describe('a part of the day', () => {
       assert.notEqual(inBurst, before[1])
       assert.ok((await page.run(() => Array.from(document.querySelectorAll('g.x[data-b="纸鸢工坊"] path.busy')).length)) > 1)
     }))
-  test('the same in the sidebar', () =>
+  drawn('the same in the sidebar', () =>
     on(side(timeline()), async (page) => {
       const sum = T.len(today().bots.find(({ id }) => id === 'kite')!.work)
       assert.ok((await textOf(page, '.tl-when')).includes(sum))
@@ -113,14 +114,14 @@ describe('a part of the day', () => {
       await settle(page)
       assert.ok((await textOf(page, '.tl-when')).includes(sum), await textOf(page, '.tl-when'))
     }))
-  test('a piece that reaches out of the hours counts only with what lies in them', () =>
+  drawn('a piece that reaches out of the hours counts only with what lies in them', () =>
     on({ more: with_(dayOf(TODAY, { lines: tide(TODAY, [[[7, 30], 60]]) })) }, async (page) => {
       await page.click('[data-tl="range:work"]')
       assert.ok((await sumOf(page, '纸鸢工坊', 'shoreline'))!.includes(T.len(30 * M)))
       assert.ok((await titleOf(page)).includes(T.len(30 * M)))
     }))
 
-  test('a zoom left open for hours: what came since has its row and its sum', () =>
+  drawn('a zoom left open for hours: what came since has its row and its sum', () =>
     on({ more: atTime(NOW, { [TODAY]: dayOf(TODAY, { lines: tide(TODAY, [[[9, 0], 60]]) }) }) }, async (page) => {
       await wheel(page, -100, 1, 500)
       const now = at(TODAY, 19)
@@ -132,7 +133,7 @@ describe('a part of the day', () => {
       assert.ok((await sumOf(page, '青苔', 'compass'))!.includes(T.len(30 * M)))
       assert.ok((await titleOf(page)).startsWith(T.titleAll('', 2, '').slice(0, 5)), await titleOf(page))
     }))
-  test('sessions are counted once, and handovers alike, in the header, on the cards and after a press', () => {
+  drawn('sessions are counted once, and handovers alike, in the header, on the cards and after a press', () => {
     const lines = [
       ...turns(TODAY, 'both', 'kite', 'p-shore', '两边跑', [[[9, 0], 20], [[9, 40], 20]]), ...turns(TODAY, 'both', 'kite', 'p-almanac', '两边跑', [[[9, 25], 12]]),
       job(TODAY, 'both', 'kite', 'p-shore', [9, 0], [9, 20]), { ...job(TODAY, 'x', 'kite', 'p-shore', [9, 5], [9, 30]), session: null } as Line
@@ -141,7 +142,7 @@ describe('a part of the day', () => {
       const said = async () => [await textOf(page, '.who'), await textOf(page, '.card')]
       for (const press of [false, true]) {
         if (press) await page.click('.card')
-        for (const text of await said()) assert.ok(/(^|\D)1 个会话/.test(text) && text.includes(T.given(2, 2)), text)
+        for (const text of await said()) assert.ok(/(^|\D)1 个会话/.test(text) && text.includes(T.given(2, 2, 0)), text)
       }
       await page.press('Escape')
       await page.click('.hit[data-tl="session:both p-shore"]')
@@ -152,18 +153,18 @@ describe('a part of the day', () => {
 
 describe('what waits', () => {
   const twice = { item: 21, bot: 'kite', title: '问了两次', spans: [[at(TODAY, 9, 10), at(TODAY, 9, 30)], [at(TODAY, 14, 30), null]] as [number, number | null][], since: at(TODAY, 14, 30) }
-  test('twice on a day: in the morning only the first wait counts', () =>
+  drawn('twice on a day: in the morning only the first wait counts', () =>
     on({ more: with_({ ...today(), waiting: { items: [twice], steps: [] } }) }, async (page) => {
       await page.click('.card')
       const text = `${await textOf(page, '.old')} ${await page.run(() => document.querySelector('.wl')!.getAttribute('aria-label'))}`
       assert.ok(text.includes(T.since(`${T.day(new Date(NOW))} 09:10`, T.len(20 * M), false)) && text.includes(T.waitsSay(0, 1)), text)
     }))
-  test('the sidebar names the longest that still waits, not one that is settled', () =>
+  drawn('the sidebar names the longest that still waits, not one that is settled', () =>
     on(side(timeline()), async (page) => {
       const [text, title] = await page.run(() => [document.querySelector<HTMLElement>('.tl-waits')!.innerText, document.querySelector<HTMLElement>('.tl-waits')!.title])
       assert.deepEqual([text.trim(), title], [T.sideWaits(1, T.len(140 * M)), '批准发布'])
     }))
-  test('open over midnight it is one wait, and one question is one', () => {
+  drawn('open over midnight it is one wait, and one question is one', () => {
     const now = at(TODAY, 1)
     const wait: Line = { v: 1, kind: 'wait', item: 7, bot: 'kite', start: at(yesterday, 21), end: 0 }
     const open = { dispatches: [], waits: [{ v: 1 as const, kind: 'wait' as const, item: wait.item, bot: 'kite', start: at(yesterday, 21) }] }
@@ -178,7 +179,7 @@ describe('what waits', () => {
       assert.ok((await textOf(page)).includes(T.askedTimes(1)), await textOf(page))
     })
   })
-  test('at most: only of the hours in view', () => {
+  drawn('at most: only of the hours in view', () => {
     const items = [
       { item: 1, bot: 'kite', title: 'A', spans: [[at(TODAY, 9), at(TODAY, 9, 30)], [at(TODAY, 14), null]] as [number, number | null][], since: at(TODAY, 14) },
       { item: 2, bot: 'kite', title: 'B', spans: [[at(TODAY, 9, 40), null]] as [number, null][], since: at(TODAY, 9, 40) }
@@ -197,7 +198,7 @@ describe('what waits', () => {
       assert.equal(await said(), T.waitsSay(1, 1))
     })
   })
-  test('working hours that have not begun: what waits now still does', () => {
+  drawn('working hours that have not begun: what waits now still does', () => {
     const now = at(TODAY, 7)
     const day = dayOf(TODAY, { now, lines: tide(TODAY, [[[6, 0], 40]]), open: { dispatches: [], waits: [{ v: 1, kind: 'wait', item: 7, bot: 'kite', start: at(TODAY, 1) }] } })
     return on({ more: atTime(now, { [TODAY]: day }) }, async (page) => {
@@ -209,7 +210,7 @@ describe('what waits', () => {
 })
 
 describe('the end of a day, and answers that fail', () => {
-  test('a zoom does not go over to the next day', () =>
+  drawn('a zoom does not go over to the next day', () =>
     on({}, async (page) => {
       await page.click('.card')
       const next = moveDay(TODAY, 1)
@@ -220,7 +221,7 @@ describe('the end of a day, and answers that fail', () => {
       await page.press('Escape')
       assert.equal(await titleOf(page), T.titleAll(T.day(new Date(now)), 1, T.len(60 * M)))
     }))
-  test('in the last six hours a zoom goes when its day is not among them any more', () => {
+  drawn('in the last six hours a zoom goes when its day is not among them any more', () => {
     const now = at(TODAY, 1)
     const late = tide(yesterday, [[[20, 56], 60], [[22, 4], 30]])
     return on({ more: atTime(now, { [yesterday]: dayOf(yesterday, { now, lines: late }), [TODAY]: dayOf(TODAY, { now, lines: [] }) }) }, async (page) => {
@@ -234,7 +235,7 @@ describe('the end of a day, and answers that fail', () => {
       assert.equal(await titleOf(page), T.titleAll(T.ranges.h6, 1, T.len(40 * M)))
     })
   })
-  test('a range pressed while an answer is on its way stays, on this day and on another', () =>
+  drawn('a range pressed while an answer is on its way stays, on this day and on another', () =>
     inParallel(['same', 'other', 'side'] as const, (what) =>
       on(what === 'side' ? side(timeline()) : {}, async (page) => {
         await page.run(() => void (fake.slow.timeline = 300))
@@ -248,7 +249,7 @@ describe('the end of a day, and answers that fail', () => {
         if (what !== 'side') assert.ok((await titleOf(page)).startsWith(`${T.day(new Date(what === 'other' ? boundsOf(yesterday)[0] : NOW))} ${T.fromTo('08:00', '20:00')}`), await titleOf(page))
         assert.equal((await asked(page)).length, before + 1)
       })))
-  test('a day that failed: the next press asks for it again, and skips none', () =>
+  drawn('a day that failed: the next press asks for it again, and skips none', () =>
     on({}, async (page) => {
       await page.run(() => void (fake.failing.timeline = 'unavailable'))
       await page.click('[data-tl="day:-1"]')
@@ -258,7 +259,7 @@ describe('the end of a day, and answers that fail', () => {
       await waitFor(page, T.day(new Date(boundsOf(yesterday)[0])))
       assert.deepEqual(await asked(page), [TODAY, yesterday, yesterday])
     }))
-  test('a range that failed: the day on screen keeps its hours, also with the next snapshot', () =>
+  drawn('a range that failed: the day on screen keeps its hours, also with the next snapshot', () =>
     on({}, async (page) => {
       await page.click('[data-tl="day:-1"]')
       await waitFor(page, T.day(new Date(boundsOf(yesterday)[0])))
@@ -275,7 +276,7 @@ describe('the end of a day, and answers that fail', () => {
       await settle(page)
       assert.deepEqual([await titleOf(page), (await asked(page)).at(-1)], [before, yesterday])
     }))
-  test('a deleted bot stays on screen on a day it did nothing', () =>
+  drawn('a deleted bot stays on screen on a day it did nothing', () =>
     on({ more: timeline({ [yesterday]: dayOf(yesterday, { lines: tide(yesterday, [[[9, 0], 30]]) }) }) }, async (page) => {
       await page.click('.hit[data-tl="bot:gone-bot"]')
       const before = await titleOf(page)
@@ -286,7 +287,7 @@ describe('the end of a day, and answers that fail', () => {
       await waitFor(page, T.day(new Date(NOW)))
       assert.equal(await titleOf(page), before)
     }))
-  test('the sidebar sends the page to another bot: nothing of the one before stays', () =>
+  drawn('the sidebar sends the page to another bot: nothing of the one before stays', () =>
     on({ view: 'one' }, async (page) => {
       await page.click(`.hit[data-tl="session:${TIDE} p-shore"]`)
       await page.run(() => {
@@ -301,7 +302,29 @@ describe('the end of a day, and answers that fail', () => {
 })
 
 describe('one session', () => {
-  test('handed work, and nobody knows its hours: that is said, not 0 min', () => {
+  drawn('work that failed: not “done in one go”, and not counted as handed in', async () => {
+    const lines = (ok: boolean) => [
+      ...tide(TODAY, [[[9, 0], 100]]), job(TODAY, TIDE, 'kite', 'p-shore', [9, 0], [10, 40], { ok }),
+      ...turns(TODAY, 'other', 'kite', 'p-shore', '另一个', [[[9, 10], 30]]), job(TODAY, 'other', 'kite', 'p-shore', [9, 10], [9, 40])
+    ]
+    for (const language of ['zh', 'en'] as const) for (const ok of [true, false]) {
+      const { time } = wordsIn(language)
+      const day = dayOf(TODAY, { lines: lines(ok) })
+      const base = timeline({ [TODAY]: day })
+      const settings = { language }
+      await on({ view: 'one', settings, more: base }, async (page) => {
+        for (const query of ['.who', '.card']) assert.ok((await textOf(page, query)).includes(time.given(2, ok ? 2 : 1, ok ? 0 : 1)), await textOf(page, query))
+        await page.click(`.hit[data-tl^="session:${TIDE}"]`)
+        await page.until(() => document.querySelector('[data-key="tl-owner"]') !== null)
+        const text = await textOf(page)
+        assert.deepEqual([text.includes(time.inOneGo), text.includes(time.failedOne)], [ok, !ok], text)
+      })
+      await on({ ...side(base), settings: { ...settings, side: 'timeline' } }, async (page) => assert.ok((await textOf(page)).includes(time.sideGiven(2, ok ? 2 : 1, ok ? 0 : 1)), await textOf(page)))
+    }
+    // The words themselves: a number that is not said is what this is about.
+    assert.deepEqual(['zh', 'en'].map((each) => wordsIn(each as 'zh').time.given(2, 1, 1)), ['派出 2 次，交回 1 次，没做成 1 次', '2 handed out, 1 handed in, 1 failed'])
+  })
+  drawn('handed work, and nobody knows its hours: that is said, not 0 min', () => {
     const session = key('p-compass', 0)
     const given = { v: 1 as const, kind: 'dispatch' as const, id: 'd', session, project: 'p-compass', bot: 'harbor', start: at(TODAY, 9), ok: true, again: false }
     return inParallel([true, false], (runs) =>
@@ -313,7 +336,7 @@ describe('one session', () => {
         for (const wrong of [/(^|\D)0 分/, /干了/, /等 \d/]) assert.ok(!wrong.test(text), `${wrong}: ${text}`)
       }))
   })
-  test('hours nobody saw between two rounds are no waiting', () => {
+  drawn('hours nobody saw between two rounds are no waiting', () => {
     const lines = [...tide(yesterday, [[[9, 50], 20], [[10, 40], 15]]), job(yesterday, TIDE, 'kite', 'p-shore', [9, 50], [10, 10]), job(yesterday, TIDE, 'kite', 'p-shore', [10, 40], [10, 55], { again: true })]
     const near = [...reads(yesterday, [0, 0], [10, 10]), ...reads(yesterday, [10, 40], [23, 59])]
     return on({ view: 'one', more: timeline({ [yesterday]: dayOf(yesterday, { lines, near }) }) }, async (page) => {
@@ -325,7 +348,7 @@ describe('one session', () => {
       assert.ok(!text.replace(/\s+/g, ' ').includes(T.waitedFor(T.len(30 * M))) && text.split(T.notSeen).length > 2, text)
     })
   })
-  test('work it went on with after handing in is no waiting between two rounds', () => {
+  drawn('work it went on with after handing in is no waiting between two rounds', () => {
     const lines = [...tide(TODAY, [[[9, 0], 40], [[10, 30], 20]]), job(TODAY, TIDE, 'kite', 'p-shore', [9, 0], [9, 10]), job(TODAY, TIDE, 'kite', 'p-shore', [10, 30], [10, 50], { again: true })]
     return on({ view: 'one', more: with_(dayOf(TODAY, { lines, near: reads(TODAY, [0, 0], [15, 30]) })) }, async (page) => {
       await page.click('.hit[data-tl^="session:"]')
@@ -334,7 +357,7 @@ describe('one session', () => {
       assert.ok(text.split(T.waitedFor(T.len(50 * M))).length === 3 && !text.includes(T.waitedFor(T.len(80 * M))), text)
     })
   })
-  test('it begins at its top, wherever the page of its bot was', () =>
+  drawn('it begins at its top, wherever the page of its bot was', () =>
     on({ view: 'one', size: [1280, 420] }, async (page) => {
       await page.run(() => void (document.scrollingElement!.scrollTop = 300))
       await page.run((query) => {
@@ -350,7 +373,7 @@ describe('one session', () => {
       })
       assert.deepEqual(seen, ['hit', true])
     }))
-  test('gone from the day while its page is open: its bot from the top, and then a scrolled page stays where it is', () =>
+  drawn('gone from the day while its page is open: its bot from the top, and then a scrolled page stays where it is', () =>
     on({ view: 'one', size: [1280, 420] }, async (page) => {
       const answers = () => page.run(() => fake.asked.filter(({ name }) => name === 'timeline').length)
       const top = () => page.run(() => document.scrollingElement!.scrollTop)
@@ -371,7 +394,7 @@ describe('one session', () => {
       await settle(page)
       assert.equal(await top(), 200)
     }))
-  test('no line runs through a word above it, with few rounds and with many, narrow and wide', () => {
+  drawn('no line runs through a word above it, with few rounds and with many, narrow and wide', () => {
     const real: [number, number, number][] = [[9, 50, 20], [10, 28, 15], [10, 57, 7], [11, 10, 3], [11, 15, 7], [11, 27, 5], [11, 36, 2]]
     const many = Array.from({ length: 14 }, (_, i): [number, number, number] => [9 + Math.floor((i * 15) / 60), (i * 15) % 60, 10])
     const looks = [real, many, real.slice(0, 1)].flatMap((rounds) => [360, 460, 1024, 1280, 1920].flatMap((width) => ['zh-CN', 'en'].map((locale) => ({ rounds, width, locale }))))
@@ -405,18 +428,18 @@ describe('a bot that is only for private projects', () => {
   })
   const html = (page: Page) => page.run(() => document.body.innerHTML.replace(/<script[^]*?<\/script>/g, ''))
   const lines = turns(TODAY, key('p-almanac', 0), 'quill', 'p-almanac', '节气 数据', [[[9, 0], 50]])
-  test('is nobody on the whole page, also for what runs', () =>
+  drawn('is nobody on the whole page, also for what runs', () =>
     on({ more: { ...timeline({ [TODAY]: { ...dayOf(TODAY, { lines: turns(TODAY, 'q', null, 'p-almanac', '节气 数据', [[[9, 0], 50]]) }), private: [] } }, quill(false)) } }, async (page) => {
       assert.ok((await textOf(page)).includes('QUILL') && !(await html(page)).includes('Quill'))
       assert.ok((await page.run(() => document.querySelector<HTMLElement>('.chip[data-sid*="QUILL"]')!.title)).includes(words.source.none))
     }))
-  test('what the worker says of a bot counts for a session too: nothing names it on the way there', () =>
+  drawn('what the worker says of a bot counts for a session too: nothing names it on the way there', () =>
     on({ more: timeline({ [TODAY]: dayOf(TODAY, { lines }) }, quill(false)) }, async (page) => {
       await page.click('.hit[data-tl="bot:"]')
       await page.click('.hit[data-tl$=" p-almanac"]')
       assert.ok((await textOf(page, '#crumbs')).includes(words.loose) && !(await html(page)).includes('Quill'), await textOf(page, '#crumbs'))
     }))
-  test('became one a moment ago: its hours go at once, before the next answer', () =>
+  drawn('became one a moment ago: its hours go at once, before the next answer', () =>
     on({ more: timeline({ [TODAY]: dayOf(TODAY, { lines }) }, quill(true)) }, async (page) => {
       assert.ok((await textOf(page)).includes('Quill') || (await html(page)).includes('Quill'))
       await page.run((projects) => {
@@ -427,7 +450,7 @@ describe('a bot that is only for private projects', () => {
       await page.until(() => !document.querySelector('.tl-sheet'))
       assert.ok(!(await html(page)).includes('Quill'))
     }))
-  test('what named a session leaves the page with it, also where nobody sees it', () =>
+  drawn('what named a session leaves the page with it, also where nobody sees it', () =>
     on({ view: 'one' }, async (page) => {
       await page.hover(`.hit[data-tl="session:${TIDE} p-shore"]`)
       await page.until(() => document.getElementById('tl-tip')!.innerText.includes('潮汐表'))
@@ -453,7 +476,7 @@ describe('what stays over a drawing', () => {
   }
   const crowded = () => with_({ ...today(), waiting: { items: Array.from({ length: 30 }, (_, i) => ({ item: 100 + i, bot: 'kite', title: `事项 ${i}`, spans: [[at(TODAY, 0), null]] as [number, null][], since: at(TODAY, 0) - i * M })), steps: [] } })
   const scrolled = (page: Page, query: string) => page.run((q) => Math.round(document.querySelector(q)!.scrollTop), query)
-  test('the place in the list, with the next snapshot and after ignoring one; the focus goes to the next', () =>
+  drawn('the place in the list, with the next snapshot and after ignoring one; the focus goes to the next', () =>
     on({ more: crowded() }, async (page) => {
       await page.click('[data-tl="waits"]')
       await page.click('[data-tl="waitsall"]')
@@ -471,7 +494,7 @@ describe('what stays over a drawing', () => {
       assert.ok(chosen !== next)
       assert.deepEqual([await scrolled(page, '.list'), await page.run(() => (document.activeElement as HTMLElement).dataset.key)], [300, next])
     }))
-  test('the place in a low sidebar', () =>
+  drawn('the place in a low sidebar', () =>
     on(side(timeline(), [300, 420]), async (page) => {
       await page.run(() => void (document.querySelector('.tl')!.scrollTop = 40))
       const before = await scrolled(page, '.tl')
@@ -479,7 +502,7 @@ describe('what stays over a drawing', () => {
       await push(page)
       assert.equal(await scrolled(page, '.tl'), before)
     }))
-  test('the moment that the arrow keys reached', () =>
+  drawn('the moment that the arrow keys reached', () =>
     on({}, async (page) => {
       await page.run(() => document.querySelector<HTMLElement>('.hit')!.focus())
       await page.press('ArrowRight')
@@ -492,7 +515,7 @@ describe('what stays over a drawing', () => {
       await page.press('ArrowLeft')
       assert.ok(third !== second && (await textOf(page, '#tl-tip')) === second)
     }))
-  test('one Escape goes back, also with the pointer on a project or a line', () =>
+  drawn('one Escape goes back, also with the pointer on a project or a line', () =>
     inParallel(['[data-proj="shoreline"]', '.hit'], (under) =>
       on({}, async (page) => {
         const before = await titleOf(page)
@@ -504,7 +527,7 @@ describe('what stays over a drawing', () => {
 })
 
 describe('the first frame', () => {
-  test('before the worker has answered: colours are there, and the sidebar has nothing of the full page', () =>
+  drawn('before the worker has answered: colours are there, and the sidebar has nothing of the full page', () =>
     inParallel((['side', 'one'] as const).flatMap((view) => [false, true].map((dark) => ({ view, dark }))), async ({ view, dark }) => {
       if (!kit) return
       const page = await kit.first({ fixture: 'busy', view, dark, size: [300, 700], more: { ...timeline(), helloMs: 4000 } })
@@ -521,7 +544,7 @@ describe('the first frame', () => {
 })
 
 describe('small things', () => {
-  test('all day: a press on what runs goes to that session, not to its bot', () =>
+  drawn('all day: a press on what runs goes to that session, not to its bot', () =>
     on({}, async (page) => {
       await page.click('[data-tl="range:day"]')
       const hidden = await page.run(() => Array.from(document.querySelectorAll('.chip')).filter((chip) => {
@@ -531,28 +554,28 @@ describe('small things', () => {
       }).length)
       assert.equal(hidden, 0)
     }))
-  test('the sidebar names the working hours when it counts only them', () =>
+  drawn('the sidebar names the working hours when it counts only them', () =>
     on(side(atTime(at(TODAY, 23, 30), { [TODAY]: dayOf(TODAY, { now: at(TODAY, 23, 30), lines: tide(TODAY, [[[9, 0], 30], [[21, 0], 90]]) }) })), async (page) => {
       await page.click('[data-tl="range:work"]')
       assert.equal((await textOf(page, '.tl-when')).trim().replace(/\s+/g, ' '), `${T.sideWork(T.today)} ${T.len(30 * M)}`)
     }))
-  test('more sessions go on than have a place in the sidebar: how many, and the way to them', () => {
+  drawn('more sessions go on than have a place in the sidebar: how many, and the way to them', () => {
     const more = Array.from({ length: 9 }, (_, i) => ({ name: `多 ${i}`, state: 'run' as const, bot: 'kite', space: `m${i}` }))
     const world = { ...busy, projects: busy.projects.map((project) => (project.key === 'p-shore' ? { ...project, sessions: [...project.sessions, ...more] } : project)) }
     return on(side(timeline({}, world)), async (page) => {
-      assert.deepEqual(await page.run(() => [document.querySelectorAll('.tl-end').length, document.querySelector<HTMLElement>('.tl-more')!.innerText]), [4, '+8'])
+      assert.deepEqual(await page.run(() => [document.querySelectorAll('.tl-end').length, document.querySelector<HTMLElement>('.tl-more')!.innerText]), [4, '+7'])
       await page.click('.tl-more')
       assert.deepEqual(await page.run(() => fake.asked.filter(({ name }) => name === 'open').map(({ input }) => input)), [{ kind: 'page', bot: 'kite' }])
     })
   })
-  test('what runs has the colours of the theme on the line as in the key', () =>
+  drawn('what runs has the colours of the theme on the line as in the key', () =>
     inParallel(['workshop', 'sea', 'folder'] as const, (theme) =>
       on({ settings: { theme } }, async (page) => {
         const [line, own] = await page.run(() => ['.tl-sheet .tl-mote', '.tl-key svg>g'].map((q) => Array.from(document.querySelector(q)!.querySelectorAll('path,rect,circle')).map((one) => getComputedStyle(one).fill).join()))
         assert.equal(line, own)
       })))
   const long: World = { ...busy, projects: busy.projects.map((project) => ({ ...project, name: `my-company-${project.name}-new`.slice(0, 22) })) }
-  test('long project names lie on nothing, on every page and width', () =>
+  drawn('long project names lie on nothing, on every page and width', () =>
     inParallel([300, 1000, 1280, 1440].flatMap((width) => (['all', 'one'] as const).map((view) => ({ width, view }))), ({ width, view }) =>
       on({ view, size: [width, 860], more: timeline({}, long) }, async (page) => {
         const over = await page.run(() => {
@@ -564,7 +587,7 @@ describe('small things', () => {
         })
         assert.deepEqual(over, [], `${view} ${width}`)
       })))
-  test('early in the day no words run off a narrow page', () => {
+  drawn('early in the day no words run off a narrow page', () => {
     const early: Line[] = [
       ...tide(TODAY, [[[5, 5], 75]]), ...turns(TODAY, 's2', 'kite', 'p-shore', 'b', [[[5, 10], 40]]),
       ...turns(TODAY, 'chat-kite', 'kite', null, '', [[[5, 0], 3], [[5, 30], 20, { by: 'mail' }], [[6, 0], 6, { by: 'schedule' }]])
@@ -581,7 +604,7 @@ describe('small things', () => {
         }
       }))
   })
-  test('a long project name on a narrow page keeps to its line', () => {
+  drawn('a long project name on a narrow page keeps to its line', () => {
     const world = { ...busy, projects: busy.projects.map((project) => (project.key === 'p-shore' ? { ...project, name: 'my-company-website-new' } : project)) }
     return on({ view: 'one', size: [300, 800], more: timeline({}, world) }, async (page) => {
       const [name, first] = await page.run(() => [document.querySelector('.name')!.getBoundingClientRect().bottom, document.querySelector('.cell')!.getBoundingClientRect().top])
@@ -589,7 +612,7 @@ describe('small things', () => {
       assert.equal(await page.run(() => document.querySelector<HTMLElement>('.name')!.title), 'my-company-website-new')
     })
   })
-  test('in English no line runs through the words at its end or its beginning', () =>
+  drawn('in English no line runs through the words at its end or its beginning', () =>
     inParallel([900, 940, 1060, 1280, 1920], (width) =>
       on({ view: 'one', locale: 'en', size: [width, 860] }, async (page) => {
         const found = await page.run(() => {
@@ -603,4 +626,117 @@ describe('small things', () => {
         assert.equal(found.crossed, 0)
         assert.ok(found.begins >= found.ends, JSON.stringify(found))
       })))
+})
+
+describe('an id that is no id', () => {
+  // The files say which bots a day had. Whoever wrote something else in there gets it back as text, not as a part of the page.
+  const odd = ['x" autofocus onfocus="window.hit=1', 'y"><img class="odd" src="x" onerror="window.hit=1">']
+  const lines = odd.flatMap((bot, i) => [
+    ...turns(TODAY, `odd-${i}`, bot, 'p-shore', `会话 ${i}`, [[[9, 5], 38], [[13, 40], 45]]),
+    ...turns(TODAY, `chat-odd-${i}`, bot, null, '', [[[9, 1], 4]]),
+    job(TODAY, `odd-${i}`, bot, 'p-shore', [9, 5], [9, 43])
+  ])
+  const sums: Line[] = odd.map((bot) => ({ v: 1, kind: 'sum', bot, project: 'p-shore', projectName: 'shoreline', work: 3 * 3_600_000, sessions: 6 }))
+  const clean = async (page: Page, where: string) =>
+    assert.deepEqual(await page.run(() => [(window as { hit?: number }).hit ?? 0, document.querySelectorAll('.odd,[autofocus],[onfocus],[onerror]').length]), [0, 0], where)
+  drawn('on every page of the timeline it stays inside its attribute, and its bot can still be opened', () =>
+    on({ more: with_(dayOf(TODAY, { lines })) }, async (page) => {
+      await clean(page, 'all bots')
+      for (const id of odd) {
+        assert.ok(await page.run((bot) => Array.from(document.querySelectorAll<HTMLElement>('[data-tl]')).some((one) => one.dataset.tl === `bot:${bot}`), id))
+        await page.run((bot) => Array.from(document.querySelectorAll<HTMLElement>('.hit')).find((one) => one.dataset.tl === `bot:${bot}`)!.click(), id)
+        await page.until(() => document.querySelector('.tl .other') !== null)
+        await clean(page, 'one bot')
+        await page.click('.hit[data-tl^="session:"]')
+        await page.until(() => document.querySelector('[data-key="tl-owner"]') !== null)
+        await clean(page, 'one session')
+        await page.click('[data-go="all"]')
+        await page.until(() => document.querySelector('.tl .other') === null && document.querySelector('.tl .hit') !== null)
+      }
+    }))
+  drawn('the same where only sums are left', () =>
+    on({ more: with_(dayOf(TODAY, { lines: sums })) }, (page) => clean(page, 'sums')))
+})
+
+describe('names with signs in them, and the menu by keyboard', () => {
+  drawn('who sent a session is bold, whatever its name is', async () => {
+    for (const [language, name, says] of [['en', 'A$&B', 'sent by '], ['en', 'A$$B', 'sent by '], ['en', 'sent', 'sent by '], ['en', '<b>', 'sent by '], ['zh', '派的', ''], ['zh', 'A$&B', '']] as const) {
+      const world: World = { ...busy, bots: busy.bots.map((bot) => (bot.id === 'kite' ? { ...bot, name } : bot)) }
+      const base = timeline({}, world)
+      await on({ view: 'one', settings: { language }, more: base }, async (page) => {
+        await page.click(`.hit[data-tl^="session:${TIDE}"]`)
+        await page.until(() => document.querySelector('[data-key="tl-owner"]') !== null)
+        const [bold, before] = await page.run(() => {
+          const one = document.querySelector<HTMLElement>('[data-key="tl-owner"] + span')!
+          return [one.querySelector('b')!.textContent!, one.firstChild!.nodeType === 3 ? one.firstChild!.textContent! : '']
+        }) as [string, string]
+        assert.deepEqual([bold, before], [name, says], `${language} ${name}`)
+      })
+    }
+  })
+  const focusOn = (page: Page, query: string) => page.run((q) => document.querySelector<HTMLElement>(q)!.focus(), query)
+  const menuOf = (page: Page) => page.run(() => (document.getElementById('ov-menu')!.hidden ? null : document.getElementById('ov-menu')!.getAttribute('aria-label')))
+  drawn('M and Shift+F10 are for what the pointer is on while “⋯” shows, and for the focus once the keyboard goes on', async () => {
+    if (!kit) return
+    const [TIDY, HOME] = ['潮汐表 改版', '首页 加载慢']
+    const ses = (name: string) => `#stage [data-ses="${name}"]`
+    for (const view of ['one', 'all'] as const) {
+      const { page } = await kit.open({ fixture: 'busy', view, size: [1280, 800] })
+      const opens = async (name: string, why: string) => {
+        for (const press of [() => page.press('m'), () => page.press('F10', { shift: true })]) {
+          await press()
+          assert.ok((await menuOf(page))?.includes(name), `${view}, ${why}: ${await menuOf(page)}`)
+          await page.press('Escape')
+          await page.hover('#title')
+          await page.hover(ses(name))
+        }
+      }
+      const isThere = await page.run((q) => document.querySelector(q) !== null, ses(TIDY))
+      if (!isThere) assert.fail(await page.run(() => document.getElementById('stage')!.innerHTML.slice(0, 600)))
+      await page.hover(ses(TIDY))
+      await opens(TIDY, 'nothing has the focus')
+      // Something else has the focus: a bot that was clicked, or the switch at the top.
+      await page.click(view === 'all' ? '#stage [data-bot="青苔"]' : '[data-key="b-青苔"]')
+      if (view === 'one') await page.click('[data-key="b-纸鸢工坊"]')
+      await page.hover(ses(HOME))
+      await opens(HOME, 'something else has the focus')
+      // Again, with the pointer still on it: only a little further, or not moved at all.
+      for (const event of [() => page.hover(`${ses(HOME)} b, ${ses(HOME)}`), async () => {}]) {
+        await event()
+        await page.press('m')
+        assert.ok((await menuOf(page))?.includes(HOME), `${view}, again: ${await menuOf(page)}`)
+        await page.press('Escape')
+      }
+      // In a field it is a letter.
+      await page.run(() => document.body.appendChild(document.createElement('input')).focus())
+      await page.press('m')
+      assert.equal(await menuOf(page), null)
+      // The keyboard goes on, and the pointer only lies there.
+      await page.press('Tab')
+      await page.run((q) => document.querySelector<HTMLElement>(q)!.focus(), ses(TIDY))
+      assert.equal(await page.run(() => document.getElementById('ov-more')!.hidden), true)
+      await page.press('m')
+      assert.ok((await menuOf(page))?.includes(TIDY), await menuOf(page) ?? 'none')
+      assert.deepEqual(page.errors, [])
+      await page.close()
+    }
+  })
+  drawn('M, Shift+F10 and a right click open the menu of a line; the pointer brings no “⋯” there, and M with another key does nothing', async () => {
+    for (const [view, line, whose] of [['all', '.hit[data-key="l-shoreline-纸鸢工坊"]', '纸鸢工坊'], ['one', `.hit[data-tl^="session:${TIDE}"]`, '潮汐表 改版']] as const) {
+      await on({ view }, async (page) => {
+        for (const open of [() => page.press('m'), () => page.press('F10', { shift: true }), () => page.click(line, { right: true })]) {
+          await focusOn(page, line)
+          assert.equal(await menuOf(page), null)
+          await open()
+          assert.ok((await menuOf(page))?.includes(whose), `${view}: ${await menuOf(page)}`)
+          await page.press('Escape')
+          assert.equal(await page.run((q) => document.activeElement === document.querySelector(q), line), true, 'the focus comes back')
+        }
+        await page.run((q) => document.querySelector(q)!.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })), line)
+        assert.equal(await page.run(() => document.getElementById('ov-more')!.hidden), true)
+        for (const key of ['ctrlKey', 'metaKey', 'altKey']) await page.run((q, held) => document.querySelector(q)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', [held]: true, bubbles: true })), line, key)
+        assert.equal(await menuOf(page), null)
+      })
+    }
+  })
 })

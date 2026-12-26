@@ -6,6 +6,7 @@ import * as nodeModule from 'node:module'
 import type { Fixture } from './worlds.ts'
 
 export const canServe = nodeModule.stripTypeScriptTypes !== undefined
+export const OLD_NODE = 'this needs Node 22.13 or newer'
 const plugin = new URL('../../', import.meta.url)
 const built = new Map<string, string>()
 

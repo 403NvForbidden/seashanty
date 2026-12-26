@@ -1,13 +1,13 @@
 // @ts-nocheck -- Untyped strings of HTML, checked in a browser by test/ui/drawings.test.ts.
 /* Workshop: cables run from a bot to a cabinet (a project, with a drawer for each workspace), and from there to small terminals (agent sessions). */
 import type { ThemeParts } from '../drawing.ts'
-import { agentName, botVar, esc, faceOf, kindOf, LOOSE, ME } from '../parts.ts'
+import { agentName, botVar, crew, crewRows, esc, faceOf, kindOf, LOOSE, ME } from '../parts.ts'
 import { words } from '../words.ts'
 
 const botC=n=>`var(${botVar(n)})`;
 const f1=n=>String(+n.toFixed(1));
 // The colour of a shape: just started and working are the same
-const stVar=st=>({stop:'stop',fresh:'run',run:'run',watch:'watch',done:'done'}[st]||'none');
+const stVar=st=>({stop:'stop',fresh:'run',run:'run',watch:'watch',fail:'ink',done:'done'}[st]||'none');
 
 /* ---------- Bots ---------- */
 const pic=n=>`<img src="${faceOf(n)}" alt="" draggable="false">`;
@@ -84,9 +84,10 @@ const GL={
  watch:'<path d="M1 8Q8 .4 15 8Q8 15.600 1 8Z" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linejoin="round"/><circle cx="8" cy="8" r="2.500" fill="currentColor"/>',
  stop:'<path d="M4.800 2.800V13.200M11.200 2.800V13.200" fill="none" stroke="currentColor" stroke-width="3.800" stroke-linecap="round"/>',
  fresh:'<path d="M8 .5L9.800 6.200L15.500 8L9.800 9.800L8 15.500L6.200 9.800L.5 8L6.200 6.200Z" fill="currentColor"/>',
+ fail:'<path d="M3 3L13 13M13 3L3 13" fill="none" stroke="currentColor" stroke-width="2.800" stroke-linecap="round"/>',
  unknown:'<path d="M4.700 5.500A3.300 3.300 0 1 1 9.600 8.300C8.400 9 8 9.500 8 10.700M8 14V14.100" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>'};
 const gl=(st,z=16)=>`<svg class="dk-gl" width="${z}" height="${z}" viewBox="0 0 16 16" aria-hidden="true">${GL[st]||''}</svg>`;
-const SYM={done:'#6fcb8a',run:'#6cb3ff',fresh:'#6cb3ff',watch:'#f4eee0',unknown:'#c3c9d2',stop:'var(--bg)'};
+const SYM={done:'#6fcb8a',run:'#6cb3ff',fresh:'#6cb3ff',watch:'#f4eee0',fail:'#fff',unknown:'#c3c9d2',stop:'var(--bg)'};
 // The screen has the sign of the state, at least about 14px; when it waits for you the whole screen is red
 function session(s,{size=36}={}){
   const st=kindOf(s), v=`var(--${stVar(st)},var(--dk-bar))`, sm=size<32, stop=st==='stop', z=Math.min(sm?1.6:1.15,Math.max(1.05,14/(size*.4))), cx=sm?14:15.5, cy=sm?14.5:18.3;
@@ -115,19 +116,16 @@ function render(root,ctx){
     const lab=[n,f||u?words.opened(f||u):'',w?words.decide(w):'',c.waiting?words.stopped(c.waiting):'',c.running?words.running(c.running):'',lo?words.sessions(c.total):''].filter(Boolean).join(words.comma);
     return `<button class="rb${f?' new':''}" style="--c:${botC(n)}" data-bot="${esc(n)}" data-key="b-${esc(n)}" aria-current="${n===name}" title="${esc(lab)}" aria-label="${esc(lab)}">${avatar(n,{size:32})}<span class="tw"><span class="n">${esc(n)}</span>${q?`<span class="r">${q}</span>`:''}</span></button>`};
   const looseN=D.loose.reduce((n,x)=>n+x.n,0);
-  const rail=`<nav class="rail" aria-label="${words.pickBot}"><div class="rb me">${avatar(ME,{size:32})}<span class="tw"><span class="n">${esc(RAW.owner.name)}</span>${RAW.owner.needs_you_total?`<span class="r"><span class="need">${words.waiting(RAW.owner.needs_you_total,'i')}</span></span>`:''}</div>${D.chief.map(row).join('')}<div class="sep"></div>${D.best.B.map(row).join('')}<div class="sep"></div>${row(LOOSE)}${D.idle.length?`<div class="grp">${words.noProject}</div>`:''}${D.idle.map(row).join('')}<p class="note">${ctx.h.botsRunning()}</p></nav>`;
+  const rail=`<nav class="rail" aria-label="${words.pickBot}"><div class="rb me">${avatar(ME,{size:32})}<span class="tw"><span class="n">${esc(RAW.owner.name)}</span>${RAW.owner.needs_you_total||RAW.owner.stopped?`<span class="r">${RAW.owner.needs_you_total?`<span class="need">${words.waiting(RAW.owner.needs_you_total,'i')}</span>`:''}${RAW.owner.stopped?`<span class="v-stop0" title="${words.stopped(RAW.owner.stopped)}">${gl('stop',11)}${words.short(RAW.owner.stopped)}</span>`:''}</span>`:''}</div>${D.chief.map(row).join('')}<div class="sep"></div>${D.best.B.map(row).join('')}<div class="sep"></div>${row(LOOSE)}${D.idle.length?`<div class="grp">${words.noProject}</div>`:''}${D.idle.map(row).join('')}<p class="note">${ctx.h.botsRunning()}</p></nav>`;
 
   const many=es.length>4, solo=es.length===1;
   const projs=es.map((e,pi)=>{
     const p=proj(e.p), k=name+'|'+e.p, list=e.list||[], done=e.done||[], oth=others(p,name), all=ctx.h.totalOf(e.p);
-    const link=o=>`<button class="lk" data-bot="${esc(o)}" data-key="o-${esc(e.p+o)}">${esc(o)}</button>`;
     const leaf=s=>{const st=kindOf(s);return `<li class="lf v-${stVar(st)}${st==='fresh'?' fresh':''}" data-st="${st}"><button class="hit" data-ses="${esc(s.name)}" data-sid="${esc(s.id)}" data-key="s-${esc(s.id)}">${session(s,{size:44})}<span class="tx"><span class="nm" title="${esc(ctx.h.tip(s))}">${esc(s.name)}</span><span class="by"><span class="kd">${esc(agentName(s.agent))}</span><span>${words.ago(s.hours)}</span></span></span><span class="st">${gl(st,14)}${words.state[st]}</span></button></li>`};
     const fold=(l,st,key)=>{if(!l.length)return '';const open=isOpen(key);return `<li class="lf fold" data-st="${st}"><button class="hit" data-old="${esc(key)}" data-key="old-${esc(key)}" aria-expanded="${open}">${pile(st)}<span class="tx"><span class="nm">${words.folded(words.state[st],l.length)}</span><span class="by">${l.length>1?`<span class="kd2">${words.latestOne}</span>`:''}${words.ago(Math.min(...l.map(s=>s.hours)))}</span></span><svg class="chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6L8 10L12 6" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/></svg></button>${open?`<ul class="old">${l.map(s=>`<li><button data-ses="${esc(s.name)}" data-sid="${esc(s.id)}" data-key="s-${esc(s.id)}">${mark(s.agent,{size:14})}<span class="nm" title="${esc(ctx.h.tip(s))}">${esc(s.name)}</span><span class="ag">${words.ago(s.hours)}</span></button></li>`).join('')}</ul>`:''}</li>`};
     const leaves=list.map(leaf).join('')+fold(e.unknown||[],'unknown',k+'|unknown')+fold(done,'done',k)||(e.thin?'':`<li class="lone">${words.noSessions}</li>`), stop=list.some(s=>kindOf(s)==='stop');
-    const also=oth.length?`<span>${words.also} ${oth.map(link).join(words.and)}</span>`:'';
-    const meta=e.thin?`<span>${ctx.h.under(e)}</span>${many?'':also}`:many?`<span><span class="ws">${words.workspaces(p.workspaces)}${words.comma}</span>${words.manyMeta(e.n,all,free,'ws2')}</span>`:`<span>${words.workspaces(p.workspaces)}</span><span>${words.sessionsOf(e.n,all)}</span>${also}`;
-    const faces=many&&oth.length?`<div class="faces">${oth.map(o=>`<button data-bot="${esc(o)}" data-key="o-${esc(e.p+o)}" title="${esc(o)}" aria-label="${esc(words.look(o))}">${avatar(o,{size:26})}</button>`).join('')}</div>`:'';
-    return `<section class="pj${e.hot?' lit':''}${list.length?'':' calm'}${stop?' has-stop':''}${e.thin?' thin':''}" data-p="${esc(e.p)}" data-pi="${pi}"><div class="cb" title="${esc(ctx.h.why(e))}">${box(p,{w:many?132:solo?200:190,name:true,slots:slots(e.p,name),flat:many})}<div class="mt">${meta}</div></div><ul class="ls">${leaves}</ul>${faces}</section>`}).join('');
+    const meta=e.thin?`<span>${ctx.h.under(e)}</span>`:many?`<span><span class="ws">${words.workspaces(p.workspaces)}${words.comma}</span>${words.manyMeta(e.n,all,free,'ws2')}</span>`:`<span>${words.workspaces(p.workspaces)}</span><span>${words.sessionsOf(e.n,all)}</span>`;
+    return `<section class="pj${e.hot?' lit':''}${list.length?'':' calm'}${stop?' has-stop':''}${e.thin?' thin':''}" data-p="${esc(e.p)}" data-pi="${pi}" style="--crew:${crewRows(ctx,oth,e.p)}"><div class="cb" title="${esc(ctx.h.why(e))}">${box(p,{w:many?132:solo?200:190,name:true,slots:slots(e.p,name),flat:many})}<div class="mt">${meta}${crew(ctx,oth,e.p)}</div></div><ul class="ls">${leaves}</ul></section>`}).join('');
 
   const lit=es.some(e=>e.hot), work=es.some(e=>(e.list||[]).some(s=>kindOf(s)==='run'));
   const w=free?0:counts(name).needs, who=`<div class="hub${lit?' nudge':work?' work':''}" data-bot="${esc(name)}" style="--c:${botC(name)}">${avatar(name,{size:112})}<div class="id"><span class="nm">${esc(name)}</span>${free?`<span class="q">${words.sessions(looseN)}</span>`:w?`<span class="need">${words.waiting(w)}</span>`:''}</div></div>`;
@@ -306,9 +304,6 @@ ${S} .dk .pj{display:grid;grid-template-columns:190px minmax(0,1fr);column-gap:7
 ${S} .dk .cb .dk-box{width:100%;height:auto}
 ${S} .dk .mt{font-size:12px;line-height:18px;color:var(--muted);margin-top:4px;padding-left:4px}
 ${S} .dk .mt>span{display:block}
-${S} .dk .mt .lk{display:inline-block;min-height:24px;line-height:24px;padding:0 4px;margin:-3px -4px}
-${S} .dk .lk{color:var(--muted);white-space:nowrap;text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:4px;border-radius:3px}
-${S} .dk .lk:hover{color:var(--ink);text-decoration-color:currentColor}
 ${S} .dk .ls{display:flex;flex-direction:column;gap:8px;min-width:0}
 ${S} .dk .lf{min-width:0;border-radius:10px}
 ${S} .dk .hit{display:flex;align-items:center;gap:12px;width:100%;height:54px;padding:0 12px 0 0;border-radius:10px}
@@ -319,7 +314,7 @@ ${S} .dk .hit .by{display:flex;gap:10px;font-size:12px;line-height:16px;color:va
 ${S} .dk .hit .st{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:600;white-space:nowrap;color:var(--v)}
 ${S} .dk .v-run{--v:var(--run);background:var(--dk-runs)}
 ${S} .dk .v-stop{--v:var(--stop);background:var(--dk-stops);box-shadow:inset 0 0 0 2px var(--stop)}
-${S} .dk .v-watch{--v:var(--watch);background:var(--dk-watchs)}
+${S} .dk .v-watch{--v:var(--watch);background:var(--dk-watchs)}${S} .dk .v-ink{--v:var(--ink);background:var(--dk-watchs)}
 ${S} .dk .fresh{box-shadow:inset 0 0 0 2px var(--run)}
 ${S} .dk .hit>.dk-ses{margin-left:8px}
 ${S} .dk .hit:hover .nm{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
@@ -352,18 +347,16 @@ ${S} .dk .solo .id{top:156px}
 ${S} .dk .solo .id .nm{font-size:18px;line-height:26px}
 ${S} .dk .solo .pj{grid-template-columns:224px minmax(0,1fr);column-gap:54px}
 ${S} .dk .solo .cb{position:relative}
+${S} .dk .solo .pj{margin-bottom:calc(var(--crew)*28px)}
 ${S} .dk .solo .cb .mt{position:absolute;top:100%;left:0;right:0;font-size:13px;line-height:20px}
 /* No bot: many cabinets, each drawn flatter */
 ${S} .dk .many .projs{gap:3px}
 ${S} .dk .many .pj{grid-template-columns:132px minmax(0,1fr);column-gap:72px}
 ${S} .dk .many .cols{grid-template-columns:112px 132px minmax(0,1fr)}
-${S} .dk .many .pj:has(.faces){grid-template-columns:132px minmax(0,1fr) 86px}
 ${S} .dk .many .mt{white-space:nowrap;margin-top:0;line-height:16px}
 ${S} .dk .many .ls{gap:2px}
 ${S} .dk .many .ws2{display:none}
 ${S} .dk .many .hit{height:46px}
-${S} .dk .faces{display:flex;gap:4px;justify-content:flex-end;margin:0 0 16px -56px}
-${S} .dk .faces button{border-radius:50%}
 ${S} .dk .many .lone{padding-left:8px}
 /* No project at all */
 ${S} .dk .bare .flow{grid-template-columns:148px minmax(0,1fr);column-gap:190px;}
@@ -421,13 +414,9 @@ ${S} :not(.settle)>.dk .dim .lf:not(.fresh,.v-stop) svg,${S} :not(.settle)>.dk .
   ${S} .dk .old button{gap:6px;padding:0 4px}
   ${S} .dk .many .cols{grid-template-columns:84px 132px minmax(0,1fr)}
   ${S} .dk .many .pj{column-gap:46px}
-  ${S} .dk .many .pj:has(.faces){grid-template-columns:132px minmax(0,1fr) 70px}
-  ${S} .dk .many .pj:has(.faces) .ls{margin-right:-44px}
   ${S} .dk .many .ws{display:none}
   ${S} .dk .many .ws2{display:inline}
   ${S} .dk .many .cb .dk-box{width:112px}${S} .dk .many .hit,${S} .dk .many .calm .fold .hit{height:40px}${S} .dk .many .projs{gap:2px}
-  ${S} .dk .faces{gap:0;margin-left:0}
-  ${S} .dk .faces button+button{margin-left:-4px}
   ${S} .dk .bare .flow{padding-left:20px;column-gap:130px}
   ${S} .dk .bare .cols{grid-template-columns:84px 144px minmax(0,1fr);column-gap:46px}
 }
@@ -449,14 +438,12 @@ ${S} :not(.settle)>.dk .dim .lf:not(.fresh,.v-stop) svg,${S} :not(.settle)>.dk .
   ${S} .dk .projs,${S} .dk .many .projs{padding-left:66px;gap:22px}
   ${S} .dk .pj,${S} .dk .solo .pj,${S} .dk .many .pj{display:block}
   ${S} .dk .cb{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px;align-items:center;margin-bottom:8px}
+  ${S} .dk .solo .pj{margin-bottom:0}
   ${S} .dk .solo .cb .mt{position:static;font-size:12px;line-height:18px}
   ${S} .dk .many .mt{white-space:normal}
   ${S} .dk .thin .cb{display:flex;flex-wrap:wrap}${S} .dk .thin .cb .dk-box{width:150px}${S} .dk .thin .cb .mt{flex:1 1 9em}
   ${S} .dk .ls{padding-left:38px}
-  ${S} .dk .mt .lk{min-height:44px;line-height:44px;margin:-10px -4px;padding:0 6px}
-  ${S} .dk .old button,${S} .dk .priv{min-height:44px}${S} .dk .faces button{padding:9px}${S} .dk .faces button+button{margin-left:0}
-  ${S} .dk .many .pj:has(.faces) .ls{margin-right:0}
-  ${S} .dk .faces{margin:6px 0 0 38px}
+  ${S} .dk .old button,${S} .dk .priv{min-height:44px}
   ${S} .dk .nil{padding:26px 0 0 20px}
 }
 

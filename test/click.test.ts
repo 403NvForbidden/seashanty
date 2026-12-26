@@ -2,9 +2,10 @@ import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assert, hostError, test } from 'orca/testing'
 import { isPageFolder, openPage, PAGE_FOLDER, parsePlaces, storageFile } from '../src/click.ts'
-import { ORCA_BIN, workspaceKeyOf } from '../src/read.ts'
+import { workspaceKeyOf } from '../src/read.ts'
+import { COMMAND } from '../src/where.ts'
 import { PAGE_EXTENSION, PLUGIN_ID } from '../src/self.ts'
-import { LEAK, projectId } from './orca.ts'
+import { HERE, LEAK, projectId } from './orca.ts'
 import { botId, fresh, sessionId, start, type World } from './world.ts'
 
 test('places: every form of a workspace id leads to one key; other hosts and odd rows are left out', () => {
@@ -118,6 +119,7 @@ test('the command is stopped at its time limit, and a newer press stops an older
     host: t.backend['orca'].host,
     env: { HOME: '/fake', ORCA_USER_DATA_PATH: join(w.root, 'data') },
     hiddenProject: null,
+    where: HERE,
     timeoutMs: 20,
     run: (command: { signal: AbortSignal }) =>
       new Promise<{ kind: 'not-started' }>((resolve) =>
@@ -161,7 +163,7 @@ test('the command that adds the folder gets the few variables read.ts allows, an
   }
   const t = await start(w)
   await t.worker.command('open')
-  assert.deepEqual(JSON.parse(JSON.stringify(seen)), [{ file: ORCA_BIN, env: { HOME: '/fake' } }])
+  assert.deepEqual(JSON.parse(JSON.stringify(seen)), [{ file: join(w.root, 'Orca.app', COMMAND), env: { HOME: '/fake', ORCA_USER_DATA_PATH: join(w.root, 'data') } }])
 })
 
 const page = (w: World) => join(w.pageFolder, `${PAGE_FOLDER}${PAGE_EXTENSION}`)

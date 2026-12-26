@@ -7,6 +7,7 @@ import { zh } from '../../src/ui/words-zh.ts'
 import { setAtLeast, spokenIn } from '../../src/ui/words.ts'
 import type { Page } from './browser.ts'
 import { inParallel, Kit, type Look, MAP_SIDES } from './kit.ts'
+import { drawn } from './only.ts'
 import { inEnglish, type Fixture, type FixtureName } from './worlds.ts'
 
 const THEMES = Object.keys(zh.themes) as Theme[]
@@ -181,7 +182,7 @@ for (const language of ['en', 'zh'] as const) {
   describe(language === 'en' ? 'English: no Chinese character, but in names' : 'Chinese: no English word, but in names', () => {
     for (const englishNames of [language === 'en', language !== 'en']) {
       const mixed = englishNames !== (language === 'en')
-      test(mixed ? 'names in the other language' : 'every look, names in the same language', async () => {
+      drawn(mixed ? 'names in the other language' : 'every look, names in the same language', async () => {
         if (!kit) return
         const bad: string[] = []
         await inParallel(mixed ? [...everywhere('busy'), ...everywhere('long')] : looks, async (look) => {
@@ -193,7 +194,7 @@ for (const language of ['en', 'zh'] as const) {
         assert.equal(bad.sort().join('\n'), '')
       })
     }
-    test('what a press brings', async () => {
+    drawn('what a press brings', async () => {
       if (!kit) return
       const bad: string[] = []
       await inParallel(STEPS, async ({ name, look, press }) => {
@@ -210,7 +211,7 @@ for (const language of ['en', 'zh'] as const) {
 }
 
 describe('changing the language', () => {
-  test('without a reload: every word is the one of a page opened in it', async () => {
+  drawn('without a reload: every word is the one of a page opened in it', async () => {
     if (!kit) return
     const bad: string[] = []
     const some: Look[] = [...everywhere('busy'), ...everywhere('loose').slice(0, 11), ...everywhere('dutyMixed').slice(6)]
@@ -232,7 +233,7 @@ describe('changing the language', () => {
     })
     assert.equal(bad.sort().join('\n'), '')
   })
-  test('what was unfolded stays, and so does the place on the page, also without a bot', async () => {
+  drawn('what was unfolded stays, and so does the place on the page, also without a bot', async () => {
     if (!kit) return
     for (const look of [{ view: 'one' }, { view: 'one', settings: { theme: 'workshop' } }, { view: 'all', settings: { layout: 'metro' } }, { view: 'all', settings: { layout: 'wires' } }] as const) {
       const { page } = await kit.open({ fixture: 'loose', ...look, size: [680, 420] })
@@ -258,7 +259,7 @@ describe('changing the language', () => {
       await page.close()
     }
   })
-  test('in the gear: at once, the focus stays, the line at the bottom changes too, and it is stored', async () => {
+  drawn('in the gear: at once, the focus stays, the line at the bottom changes too, and it is stored', async () => {
     if (!kit) return
     const { page } = await kit.open({ fixture: 'busy', view: 'one' })
     await page.click('#stage [data-p="almanac"]', { right: true })
@@ -279,7 +280,7 @@ describe('changing the language', () => {
     await page.until(() => document.querySelector('#stage [data-p="almanac"]'))
     await page.close()
   })
-  test('the page tells the worker what Orca speaks, whatever was chosen', async () => {
+  drawn('the page tells the worker what Orca speaks, whatever was chosen', async () => {
     if (!kit) return
     for (const view of ['one', 'side'] as const) {
       const { page } = await kit.open({ fixture: 'busy', view, locale: 'zh-TW', settings: { language: 'en' }, more: bot('kite') })
@@ -288,7 +289,7 @@ describe('changing the language', () => {
       await page.close()
     }
   })
-  test('settings from a worker that knows no language yet follow Orca', async () => {
+  drawn('settings from a worker that knows no language yet follow Orca', async () => {
     if (!kit) return
     const { page } = await kit.open({ fixture: 'busy', view: 'one', locale: 'de', settings: { language: undefined } as unknown as Partial<Settings> })
     assert.ok((await said(page)).includes(en.tabOne))
@@ -305,14 +306,20 @@ describe('the words themselves', () => {
     assert.deepEqual([1, 2].map((n) => en.stopped(n)), ['1 needs you', '2 need you'])
     assert.equal(en.sessionsOf(1, 1), '1 of 1 session')
     assert.equal(en.titleBot('Moss', 1, 1), 'Moss: 1 session in 1 project')
-    assert.equal(en.titleLoose(2, 3), '3 sessions with no bot, in 2 projects')
-    assert.equal(en.titleAll(1, 2, 0), '1 bot, 2 projects, 0 shared')
-    assert.deepEqual([1, 3].map((n) => en.decide(n)), ['1 item waiting for you', '3 items waiting for you'])
+    assert.equal(en.titleLoose(2, 3, true), '3 sessions with no bot, in 2 projects')
+    assert.equal(en.titleAll(1, 2, 0), '1 bot, 2 projects')
+    assert.deepEqual([1, 3].map((n) => en.decide(n)), ['1 item for you', '3 items for you'])
+    assert.deepEqual([en.waiting(2), en.waitingAll(2), en.time.waitsNow(2)], ['2 for you', '2 for you', '2 for you'])
+    // In Orca an item that is "Waiting" waits for something else, such as a review.
+    for (const { decide, waiting, waitingAll, time } of [en, zh]) {
+      const said = [decide(2), waiting(2), waitingAll(2), time.waits, time.waitsNow(2), time.waitsMost(2), time.waitsSay(2, 3), time.sideWaits(2, '3 h'), time.waitList, time.since('9:00', '3 h', true), time.since('9:00', '3 h', false), time.sources.items]
+      assert.ok(!said.some((each) => /wait|等待/i.test(each)), said.join('; '))
+    }
     setAtLeast(true)
     assert.deepEqual([en.sessions(1), en.sessions('?'), en.folded(en.state.done, 3)], ['1+ sessions', '? sessions', '3+ done'])
     setAtLeast(false)
   })
-  test('a bot picked is responsible for the project, not the other way round', async () => {
+  drawn('a bot picked is responsible for the project, not the other way round', async () => {
     if (!kit) return
     const say = async (pick: string) => {
       const { page } = await kit.open({ fixture: 'dutyMixed', view: 'all', englishNames: true, locale: 'en' })

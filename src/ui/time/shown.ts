@@ -88,7 +88,7 @@ export interface Shown {
   all: Work[]
   scope: TimelineScope
   /** Work handed out, also to a session nobody knows. */
-  given: { bot: string | null; out: number; back: number | null }[]
+  given: { bot: string | null; out: number; back: number | null; ok: boolean }[]
   /** Only the whole day has the worker's counts of messages. */
   isWhole: boolean
   secrets: Secret[]

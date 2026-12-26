@@ -4,7 +4,7 @@
 // A line stands in the file of every day it touches, with its true times: a turn over midnight is in two
 // files. So take a line once by `keyOf` when reading more than one day, and cut it to the day.
 import { cleanLabel, cleanSessionName } from '../model.ts'
-import { AGENT } from '../read.ts'
+import { AGENT, isId } from '../read.ts'
 import type { SourceName, Span, TurnBy } from '../protocol.ts'
 
 /** Goes up when an older reader would misread a line. Lines of a version nobody here knows are left alone. */
@@ -98,6 +98,9 @@ export interface SumLine {
   projectName?: string
   work: number
   sessions: number
+  /** From when to when that day went, by the clock of then: the next one to be summed up begins where it ended. */
+  from?: number
+  to?: number
 }
 export type SpanLine = TurnLine | DispatchLine | WaitLine
 export type Line = SpanLine | NameLine | ReadLine | PrivateLine | SumLine
@@ -129,7 +132,11 @@ export function keyOf(line: Line): string {
 /** From 2001 to 2286: seconds, or a date of nobody's, are no time in ms. */
 export const isTime = (value: unknown): value is number => typeof value === 'number' && value > 1e12 && value < 1e13
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
-const isTextOrNull = (value: unknown): value is string | null => value === null || isText(value)
+/**
+ * Bots, projects and sessions: Orca's ids of them are all of this form, also in the files of the first version, and
+ * the map takes no others. Anything else was not written by us. The id of a dispatch is only compared, never drawn.
+ */
+const isIdOrNull = (value: unknown): value is string | null => value === null || isId(value)
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
 const BY: readonly unknown[] = ['owner', 'mail', 'schedule', 'command', 'other'] satisfies TurnBy[]
 const isSpans = (value: unknown): boolean =>
@@ -137,14 +144,16 @@ const isSpans = (value: unknown): boolean =>
 const runs = (line: { start: unknown; end: unknown }) => isTime(line.start) && isTime(line.end) && line.end >= line.start
 
 const GOOD: Record<Line['kind'], (line: Record<string, unknown>) => boolean> = {
-  turn: (l) => isText(l.session) && isTextOrNull(l.bot) && isTextOrNull(l.project) && runs(l as never) && typeof l.exact === 'boolean' && BY.includes(l.by) && isSpans(l.waits),
-  dispatch: (l) => isText(l.id) && isTextOrNull(l.session) && isTextOrNull(l.project) && isTextOrNull(l.bot) && runs(l as never) && isSpans(l.asks),
-  wait: (l) => isCount(l.item) && isText(l.bot) && runs(l as never) && (l.from === undefined || (Array.isArray(l.from) && l.from.every(isText))),
+  turn: (l) => isId(l.session) && isIdOrNull(l.bot) && isIdOrNull(l.project) && runs(l as never) && typeof l.exact === 'boolean' && BY.includes(l.by) && isSpans(l.waits),
+  dispatch: (l) => isText(l.id) && isIdOrNull(l.session) && isIdOrNull(l.project) && isIdOrNull(l.bot) && (l.home === undefined || isId(l.home)) && runs(l as never) && isSpans(l.asks),
+  wait: (l) => isCount(l.item) && isId(l.bot) && runs(l as never) && (l.from === undefined || (Array.isArray(l.from) && l.from.every(isId))),
   read: (l) => isTime(l.at),
-  name: (l) => isText(l.session) && isText(l.project) && isText(l.name),
-  private: (l) => isText(l.project) !== isText(l.bot) && isCount(l.sessions),
-  sum: (l) => isTextOrNull(l.bot) && isTextOrNull(l.project) && isCount(l.work) && isCount(l.sessions)
+  name: (l) => isId(l.session) && isId(l.project) && isText(l.name),
+  private: (l) => (l.project === undefined ? isId(l.bot) : l.bot === undefined && isId(l.project)) && isCount(l.sessions),
+  sum: (l) => isIdOrNull(l.bot) && isIdOrNull(l.project) && isCount(l.work) && isCount(l.sessions) && [l.from, l.to].every((time) => time === undefined || isTime(time))
 }
+/** Whether `parseLine` would take it back: what it would not is never written, or it came again with every look. */
+export const isGood = (line: Line): boolean => GOOD[line.kind](line as unknown as Record<string, unknown>)
 
 /** `null` for a line that was cut off, is of another version, or is no line of ours. */
 export function parseLine(text: string): Line | null {

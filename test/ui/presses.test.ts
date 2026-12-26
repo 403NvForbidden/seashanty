@@ -3,12 +3,13 @@ import { assert, describe, test } from 'orca/testing'
 import { words } from '../../src/ui/words.ts'
 import type { Page } from './browser.ts'
 import { Kit, type Look } from './kit.ts'
+import { drawn } from './only.ts'
 import { fixtures } from './worlds.ts'
 
 const kit = await Kit.start()
 /** Opens a look, runs the test, and checks that the page threw nothing. */
 function pressing(name: string, look: Partial<Look>, work: (page: Page) => Promise<void>): void {
-  test(name, async () => {
+  drawn(name, async () => {
     if (!kit) return
     const { page } = await kit.open({ fixture: 'busy', view: 'one', ...look })
     await work(page)

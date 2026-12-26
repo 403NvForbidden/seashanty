@@ -1,14 +1,14 @@
 // @ts-nocheck -- Untyped strings of HTML, checked in a browser by test/ui/drawings.test.ts.
 /* Theme: the dark console. Class names begin with ck-, selectors with .th-console. */
 import type { ThemeParts } from '../drawing.ts'
-import { agentName, avatarOf, botVar, esc, faceOf, kindOf, LOOSE, ME } from '../parts.ts'
+import { agentName, avatarOf, botVar, crew, crewRows, esc, faceOf, kindOf, LOOSE, ME } from '../parts.ts'
 import { words } from '../words.ts'
 
 const R = '.th-console', ON = '.th-console:is([data-motion=on],[data-motion=on] *)';
 const cvar = b => `--c:var(${botVar(b)})`;
 const num = x => Array.isArray(x) ? x.length : +x || 0;
 const f1 = v => +v.toFixed(1);
-const LIVE = ['stop','fresh','run','watch'];
+const LIVE = ['stop','fresh','fail','run','watch'];
 // One cell for each workspace: those that wait on top, then the working ones
 const cells = (p, slots, live) => {
   const n = p.private ? 1 : Math.max(1, p.workspaces || 1), raw = p.private ? [] : Array.isArray(slots) ? slots : Array.isArray(live) ? live : Array(num(live)).fill('run');
@@ -79,6 +79,7 @@ function session(s, {size = 28} = {}) {
     run: `${disc}<path class="ck-cut" d="M21.500 19.200L28.600 23.500L21.500 27.800Z"/>${small ? '' : `<g class="ck-spin"><path d="M24 13.700A9.800 9.800 0 0 1 33.800 23.500" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round"/></g>`}`,
     stop: '<g class="ck-hand"><rect class="ck-disc" x="16" y="15.500" width="16" height="16" rx="3.500"/><path d="M21.300 19.700V27.300M26.700 19.700V27.300" stroke="var(--panel)" stroke-width="3" stroke-linecap="round"/></g>',
     watch: at(`${ln(EYE, '', 1.8)}<circle class="ck-pup" cx="8" cy="8" r="2.300" fill="currentColor"/>`, 1.1),
+    fail: `<circle class="ck-disc" ${C} r="8"/><path d="M21 20.500L27 26.500M27 20.500L21 26.500" fill="none" stroke="var(--panel)" stroke-width="2.400" stroke-linecap="round"/>`,
     fresh: `${disc}<path class="ck-cut" d="M24 17.200Q24.700 22.800 30.300 23.500Q24.700 24.200 24 29.800Q23.300 24.200 17.700 23.500Q23.300 22.800 24 17.200Z"/>`,
     unknown: `<circle ${C} r="7.200" fill="none" stroke="currentColor" stroke-width="1.700"/>${ASK}`,
     done: `<path class="ck-ok" d="M18.600 24L22.500 27.800L29.600 19.800" stroke-width="${small ? 3.200 : 2.600}"/>`,
@@ -128,8 +129,7 @@ function render(root, ctx) {
   const rows = es.map((e, j) => {
     const p = proj(e.p), k = name + '|' + e.p, a = all(e), live = a.filter(s => LIVE.includes(K(s))), of = q => a.filter(s => K(s) === q), others = p.private ? [] : (p.bots || []).filter(b => b !== name), total = ctx.h.totalOf(e.p);
     const body = live.map(s => leaf(s, k)).join('') + pile(of('unknown'), k + '|unknown', words.state.unknown, 0) + pile(of('done'), k, words.state.done, 1) || (e.thin ? '' : `<li class="ck-lock">${words.noSessions}</li>`);
-    const chips = others.length ? `<div class="ck-also">${others.map(o => `<button data-bot="${esc(o)}" data-key="o-${esc(e.p + o)}" aria-label="${esc(words.alsoHere(o))}" title="${esc(words.alsoHere(o))}">${avatar(o, {size: 24})}${dense ? '' : `<span>${esc(o)}</span>`}</button>`).join('')}</div>` : '';
-    return `<section class="ck-row${of('fresh').length ? ' ck-hot' : ''}${of('stop').length ? ' ck-stuck' : ''}${e.thin ? ' ck-thin' : ''}" style="--i:${j}" data-p="${esc(e.p)}"><div class="ck-proj" data-proj="${esc(e.p)}">${box(p, {w: bw, slots: ctx.h.slots(p.name, name)})}<div class="ck-txt"><h2 title="${esc(ctx.h.why(e))}">${esc(e.p)}</h2><div class="ck-meta">${e.thin ? `<span>${ctx.h.under(e)}</span>` : `<span>${words.workspaces(p.workspaces, 'i')}</span><span>${words.sessionsOf(e.n, total, 'i')}</span>`}${chips}</div></div></div><ul class="ck-list">${body}</ul></section>`;
+    return `<section class="ck-row${of('fresh').length ? ' ck-hot' : ''}${of('stop').length ? ' ck-stuck' : ''}${e.thin ? ' ck-thin' : ''}" style="--i:${j};--crew:${crewRows(ctx, others, e.p)}" data-p="${esc(e.p)}"><div class="ck-proj" data-proj="${esc(e.p)}">${box(p, {w: bw, slots: ctx.h.slots(p.name, name)})}<div class="ck-txt"><h2 title="${esc(ctx.h.why(e))}">${esc(e.p)}</h2><div class="ck-meta">${e.thin ? `<span>${ctx.h.under(e)}</span>` : `<span>${words.workspaces(p.workspaces, 'i')}</span><span>${words.sessionsOf(e.n, total, 'i')}</span>`}${crew(ctx, others, e.p)}</div></div></div><ul class="ck-list">${body}</ul></section>`;
   }).join('');
   const none = `<section class="ck-row ck-empty"><div class="ck-proj">${box({workspaces: 3}, {w: 168, ghost: true})}<div class="ck-txt"><h2>${words.noProjectYet}</h2><div class="ck-meta"><span>${words.willGrow}</span>${ctx.h.hang(name)}</div></div></div></section>`;
   // A private project stands apart from the tree: a lock, a name, a total
@@ -245,7 +245,7 @@ ${R} .ck-ghost .ck-side{stroke:none}
 ${R} .ck-ses{color:var(--muted);overflow:visible}
 ${R} .ck-ses:is([data-kind=run],[data-kind=fresh]){color:var(--run)}
 ${R} .ck-ses[data-kind=stop]{color:var(--stop)}
-${R} .ck-ses[data-kind=watch]{color:var(--watch)}
+${R} .ck-ses[data-kind=watch]{color:var(--watch)}${R} .ck-ses[data-kind=fail]{color:var(--ink)}
 ${R} .ck-bub{fill:var(--panel);stroke:currentColor;stroke-linejoin:round}
 ${R} .ck-gap,${R} .ck-cut{fill:var(--panel)}
 ${R} .ck-disc{fill:currentColor}
@@ -307,12 +307,10 @@ ${R} .ck-txt h2{align-self:end;font-size:17px;line-height:22px;font-weight:600;p
 ${R} .ck-solo .ck-txt h2{font-size:20px;line-height:26px}
 ${R} .ck-meta{padding-top:7px;font-size:12px;line-height:18px;color:var(--muted)}
 ${R} .ck-meta>span{display:block;white-space:nowrap}
+/* The list hangs below, and the row keeps its place free: the line stays level with the name */
+${R} .ck-row{margin-bottom:calc(var(--crew,0)*28px)}${R} .ck-meta{position:relative}${R} .ck-meta .ov-crew>div{position:absolute;top:100%;left:0}
 ${R} .ck-meta i{font-style:normal;font-weight:600;color:var(--ink)}
-${R} .ck-also{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:4px}
-${R} .ck-also button{display:inline-flex;align-items:center;gap:5px;min-height:26px;white-space:nowrap;border-radius:6px}
-${R} .ck-also button:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 ${R} .ck-dense .ck-txt h2{font-size:14px;line-height:18px;padding-bottom:5px}${R} .ck-dense .ck-meta{padding-top:5px;line-height:16px}
-${R} .ck-dense .ck-also{position:absolute;display:none}
 
 ${R} .ck-list{display:grid;gap:8px;position:relative}
 ${R} .ck-leaf{position:relative;display:grid;grid-template-columns:34px minmax(0,1fr);grid-template-rows:auto auto;align-content:center;column-gap:10px;width:100%;min-height:var(--leaf);overflow:hidden}
@@ -330,7 +328,7 @@ ${R} .ck-ago{font-size:12px;color:var(--muted);white-space:nowrap}
 ${R} .ck-ln .ck-ago{margin-left:auto}
 ${R} .ck button.ck-leaf:is([data-kind=run],[data-kind=fresh]){--s:var(--run);--t:var(--run);background:var(--ck-run-soft);border-color:color-mix(in oklab,var(--run) 50%,var(--hair))}
 ${R} .ck button.ck-leaf[data-kind=stop]{--s:var(--stop);--t:var(--stop);background:var(--ck-stop-soft);border-color:color-mix(in oklab,var(--stop) 60%,var(--hair))}
-${R} .ck button.ck-leaf[data-kind=watch]{--s:var(--watch);--t:var(--watch);border-color:var(--ck-hair2)}
+${R} .ck button.ck-leaf[data-kind=watch]{--s:var(--watch);--t:var(--watch);border-color:var(--ck-hair2)}${R} .ck button.ck-leaf[data-kind=fail]{--s:var(--ink);--t:var(--ink);border-color:var(--ck-hair2)}
 /* A pile of done ones: two edges of paper behind */
 ${R} .ck-pile{position:relative;display:flex;align-items:center;gap:10px;width:100%;min-height:42px}
 ${R} .ck button.ck-pile{padding:0 14px 0 12px;border:1px solid var(--hair);border-radius:10px;background:var(--panel);color:var(--ink);margin-bottom:9px;box-shadow:0 7px 0 -4px var(--panel),0 7px 0 -3px var(--hair),0 14px 0 -8px var(--panel),0 14px 0 -7px var(--hair)}
@@ -375,7 +373,6 @@ ${R} .ck-rail .ck-rt{flex-wrap:nowrap;justify-content:flex-start;max-width:none}
 ${R} .ck button:focus-visible{outline-offset:-2px}
 ${R} .ck-tree{flex:1;--root:92px;--g1:28px;--bx:84px;--txt:124px;--g2:28px;--leaf:46px}
 ${R} .ck-heads{height:28px}${R} .ck-rows{gap:9px;padding:2px 0}
-${R} .ck-also:has(button+button) button>span:not(.ck-av){display:none}
 ${R} .ck-who{left:0;right:0}
 ${R} .ck-solo .ck-tree{--root:104px;--bx:96px;--txt:128px;--g1:26px;--leaf:54px}
 ${R} .ck-dense .ck-tree{--bx:56px;--txt:124px}${R} .ck-in.ck-dense .ck-rows{gap:2px}${R} .ck-dense .ck-pile{min-height:34px}${R} .ck-dense .ck-txt h2{padding-bottom:3px}${R} .ck-dense .ck-meta{padding-top:3px;line-height:15px}
@@ -398,12 +395,11 @@ ${R} .ck-body{display:block;padding-top:6px}
 ${R} .ck-in .ck-tree{--root:64px;--bx:64px}
 ${R} .ck-root{flex-direction:row;gap:12px}${R} .ck-who{position:static;text-align:left}
 ${R} .ck-rows{padding:14px 0 0 52px;gap:26px}${R} .ck-in.ck-dense .ck-rows{padding:14px 0 0 52px;gap:20px}${R} .ck-root .ck-none svg{width:32px;height:32px}
-${R} .ck-also:has(button+button) button>span:not(.ck-av){display:inline}
 ${R} .ck-thin .ck-meta>span{white-space:normal}${R} .ck-txt{grid-template-rows:auto auto}${R} .ck-txt h2{padding-bottom:0}${R} .ck-meta{padding-top:0}
-${R} .ck-row{display:block}
+${R} .ck-row{display:block;margin-bottom:0}${R} .ck-meta .ov-crew>div{position:static}
 ${R} .ck-proj{grid-template-columns:var(--bx) minmax(0,1fr)}
 ${R} .ck-list{padding:12px 0 0;margin-left:52px}
-${R} .ck .ck-old button{height:44px}${R} .ck button.ck-pile,${R} .ck-also button{min-height:44px}${R} .ck-priv{margin-left:52px;min-height:44px}
+${R} .ck .ck-old button{height:44px}${R} .ck button.ck-pile{min-height:44px}${R} .ck-priv{margin-left:52px;min-height:44px}
 }
 
 /* Motion: only there when it is on. What repeats uses only transform and opacity */

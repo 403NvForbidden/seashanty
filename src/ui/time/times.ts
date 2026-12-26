@@ -521,6 +521,7 @@ export function createTimes(host: TimesHost): Times {
     const projects = worked.filter(({ work }) => work >= 60_000).length || worked.length
     const name = isOne ? shown.botLabel(bot) : ''
     const span = when || T.fromTo(hm(view[0]), hm(view[1]))
+    if (isOne && bot === null) return scope.work ? T.titleLoose(when, projects, T.len(scope.work)) : host.now().graph?.RAW.bots.length ? T.titleLooseNone(span) : T.titleNone(span)
     if (!scope.work) return isOne ? T.titleBotNone(span, name) : T.titleNone(span)
     return isOne ? T.titleBot(when, name, projects, T.len(scope.work)) : T.titleAll(when, projects, T.len(scope.work))
   }

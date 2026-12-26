@@ -99,6 +99,12 @@ const drop = (x: number, y1: number, x2: number, y2: number, r = 8): string =>
 /** The width of a line grows in three steps; the words are in `words.steps`. */
 const WIDTHS = [3, 5, 8]
 
+/**
+ * Somebody who has just begun, with at most two bots and two projects: a layout then keeps everything together near
+ * the top, instead of spreading it over the height of the page.
+ */
+export const isFew = ({ RAW, D }: { RAW: Graph['RAW']; D: Graph['D'] }): boolean => RAW.bots.length < 3 && RAW.projects.length < 3 && D.chief.length === 0
+
 /** The key a drawing gives a fold, without the name for "no bot": that one changes with the language. */
 export const foldKey = (key: string): string => key.split('|').map((part) => (part === LOOSE ? '' : part)).join('|')
 

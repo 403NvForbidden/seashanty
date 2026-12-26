@@ -26,6 +26,9 @@ declare module 'node:fs' {
   export function mkdirSync(path: string, options: { recursive: true }): void
   export function writeFileSync(path: string, data: string | Uint8Array): void
 }
+declare module 'node:fs/promises' {
+  export function utimes(path: string, read: Date, changed: Date): Promise<void>
+}
 declare module 'node:http' {
   interface Request {
     readonly url: string

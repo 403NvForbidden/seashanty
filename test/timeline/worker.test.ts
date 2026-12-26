@@ -1,6 +1,6 @@
 // The timeline inside the plugin: the map's own reading says what belongs where.
 import { afterEach, assert, describe, test } from 'orca/testing'
-import { readdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { SnapshotAnswer, TimelineDay } from '../../src/protocol.ts'
 import { boundsOf, dayOf, type Line } from '../../src/timeline/lines.ts'
@@ -59,6 +59,24 @@ describe('the timeline in the plugin', () => {
     assert.ok(!/secret-name|LEAK/.test(JSON.stringify(made)))
   })
 
+  test('an item without work to go by: no title when its bot has a workspace in a private project, or a session the owner gave it there', async () => {
+    const items = (_: World, db: FakeOrca) => {
+      for (const n of [1, 2]) db.botItem(n, botId(n), `title ${n}`, [[START - 9 * M, 'needs_you']])
+    }
+    const { w, t, day } = await ready(items)
+    const titles = async () => (await day()).waiting.items.map(({ title }) => title)
+    assert.deepEqual(await titles(), [null, 'title 2'])
+    // The project is open for a moment, and the owner gives its session to bot 2.
+    await t.worker.request('setSettings', { patch: { privateProjects: [] } })
+    await t.wait(11)
+    assert.deepEqual(await titles(), ['title 1', 'title 2'])
+    await t.worker.request('adjust', { op: 'assign', key: sessionId(6), bot: botId(2) })
+    w.spaces[1]!.owner = undefined
+    await t.worker.request('setSettings', { patch: { privateProjects: [LOCKED] } })
+    await t.wait(11)
+    assert.deepEqual((await titles())[1], null)
+  })
+
   test('it looks once a minute with every page closed, and only a page that asks makes it look sooner', async () => {
     const { t, db, text, day } = await ready()
     const reads = async () => (await text()).match(/"kind":"read"/g)!.length
@@ -99,6 +117,22 @@ describe('the timeline in the plugin', () => {
     const { t, w } = await ready((world) => world.storage.set('settings', 'broken'))
     await t.wait(130)
     assert.deepEqual((await readdir(w.root)).filter((name) => name === 'timeline'), [])
+  })
+
+  test('about.json is damaged, and the owner\'s changes cannot be read: they say what is private too, so it waits', async () => {
+    const { t, w, day } = await ready((world) => world.storage.set('adjustments', 'broken'))
+    const file = (name: string) => join(w.root, 'timeline', name)
+    await mkdir(file(''), { recursive: true })
+    await writeFile(file('about.json'), '')
+    await assert.rejects(day())
+    await t.wait(130)
+    assert.equal(await readFile(file('about.json'), 'utf8'), '')
+    assert.deepEqual((await readdir(file(''))).filter((name) => name.includes('damaged') || name.endsWith('.jsonl')), [])
+    await t.worker.deactivate()
+    w.storage.delete('adjustments')
+    const again = await start(w)
+    await again.wait(1)
+    assert.match(await readFile(file('about.json'), 'utf8'), new RegExp(LOCKED.key))
   })
 
   test('a terminal agent in a private workspace, its transcript in a folder of an open one: also when the map forgets it', async () => {

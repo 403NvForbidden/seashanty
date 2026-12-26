@@ -193,6 +193,7 @@ const placesOf = (projects: readonly Project[]): Map<string, Place> =>
 
 export const emptyStarts = (): StartState => ({
   baseline: null,
+  waiting: [],
   interrupted: false,
   lastId: 0,
   events: [],
@@ -203,6 +204,8 @@ export const emptyStarts = (): StartState => ({
 
 /** Orca stores at most 256 KB per value, and marks never expire: older ones are only counted. */
 export const MAX_MARKS = 500
+/** For the same reason: of sessions that never came back after a restart, no more than this are kept. */
+const MAX_WAITING = 2_000
 
 /** "N new", older ones included. */
 export const unseenOf = (starts: StartState): number => starts.events.length + starts.older.count
@@ -233,9 +236,12 @@ export function detectStarts(
   const { readAt, intervalMs, unready } = read
   // Such a session is no start when it is back. A new one that is not ready is one when it is.
   const kept = unready ? (starts.baseline?.sessionKeys ?? []) : []
+  const present = new Set([...read.main.keys(), ...read.subtasks])
+  const waiting = starts.waiting.filter((key) => !present.has(key))
   const next: StartState = {
     ...starts,
-    baseline: { readAt, intervalMs, sessionKeys: [...new Set([...read.main.keys(), ...read.subtasks, ...kept])] },
+    baseline: { readAt, intervalMs, sessionKeys: [...new Set([...present, ...kept, ...waiting])] },
+    waiting,
     interrupted: false,
     latest: [],
     discovered: 0
@@ -246,7 +252,10 @@ export function detectStarts(
   const gap = readAt - starts.baseline.readAt
   if (starts.interrupted || gap < 0 || gap > 2 * starts.baseline.intervalMs) return { ...next, discovered: fresh.length }
 
-  const latest = fresh.map(([sessionKey, place], index) => ({ id: starts.lastId + 1 + index, sessionKey, ...place }))
+  // Closed and open again while nobody has looked: it is one new session, not two.
+  const marked = new Set(starts.events.map((event) => event.sessionKey))
+  const unmarked = fresh.filter(([key]) => !marked.has(key))
+  const latest = unmarked.map(([sessionKey, place], index) => ({ id: starts.lastId + 1 + index, sessionKey, ...place }))
   const events = [...starts.events, ...latest]
   const dropped = events.splice(0, Math.max(0, events.length - MAX_MARKS))
   const older = {
@@ -269,6 +278,7 @@ function forgetPrivate(
       ...starts.baseline,
       sessionKeys: starts.baseline.sessionKeys.filter((key) => !sessionKeys.has(key))
     },
+    waiting: starts.waiting.filter((key) => !sessionKeys.has(key)),
     events: starts.events.filter(keep),
     latest: starts.latest.filter(keep)
   }
@@ -316,6 +326,8 @@ export function startsAfter(starts: StartState, afterId: number) {
 /** What to store: random ids (sessions, projects and bots), two times and the counter. */
 export const storedStarts = (starts: StartState): StartState => ({
   ...starts,
+  // The baseline has them.
+  waiting: [],
   latest: [],
   discovered: 0
 })
@@ -332,13 +344,16 @@ export function parseStarts(stored: unknown): StartState {
   }
   const older = value.older
   const counted = Number.isSafeInteger(older?.count) && Number.isSafeInteger(older?.upTo)
+  const baseline = isBaseline(value.baseline) ? value.baseline : null
   return {
     ...emptyStarts(),
     ...(older && counted ? { older } : {}),
-    baseline: isBaseline(value.baseline) ? value.baseline : null,
+    baseline,
+    waiting: baseline?.sessionKeys.slice(0, MAX_WAITING) ?? [],
     interrupted: true,
     lastId: Math.max(value.lastId as number, ...events.map((event) => event.id)),
-    events
+    // Until 0.1.1 one session could have several, one for each restart.
+    events: [...new Map(events.map((event) => [event.sessionKey, event])).values()].sort((a, b) => a.id - b.id)
   }
 }
 
@@ -438,6 +453,8 @@ export interface Overview {
   botsComplete: boolean
   /** Some read of it was: from then on, a bot that is not in `bots` is deleted. */
   botsProven: boolean
+  /** See `applyNewBot`. */
+  hasNewBot: boolean
   botFailure: FailureReason | null
   needsYou: Record<string, number | null>
   /** By bot: its chats have an answer nobody looked at. */
@@ -464,6 +481,7 @@ export const createOverview = (
   bots: null,
   botsComplete: false,
   botsProven: false,
+  hasNewBot: false,
   botFailure: null,
   needsYou: {},
   unread: {},
@@ -555,6 +573,9 @@ export function applyBots(
   })
 }
 
+/** `hasNewBot`: there is a bot's home that was not there when the bots were listed. */
+export const applyNewBot = (state: Overview, hasNewBot: boolean): Overview => (hasNewBot === state.hasNewBot ? state : changed(state, { hasNewBot }))
+
 /** The same state when nothing changed, so that no page is told. */
 export const applyUnread = (state: Overview, unread: Readonly<Record<string, boolean>>): Overview =>
   JSON.stringify(unread) === JSON.stringify(state.unread) ? state : changed(state, { unread })
@@ -565,7 +586,7 @@ export const applyAdjustments = (state: Overview, adjustments: Adjustments): Ove
 // ---- Snapshot ----
 
 /** The main agent's state only: a subagent still running does not make a session "working". */
-export function stateOf(session: Pick<SessionRow, 'mainState' | 'monitoring'>): SessionState {
+export function stateOf(session: Pick<SessionRow, 'mainState' | 'monitoring' | 'failed'>): SessionState {
   switch (session.mainState) {
     case 'working':
       return 'working'
@@ -573,9 +594,9 @@ export function stateOf(session: Pick<SessionRow, 'mainState' | 'monitoring'>): 
     case 'waiting':
       return 'stopped'
     case 'done':
-      return session.monitoring ? 'watching' : 'done'
+      return session.monitoring ? 'watching' : session.failed ? 'failed' : 'done'
     default:
-      return 'unknown'
+      return session.failed ? 'failed' : 'unknown'
   }
 }
 
@@ -628,7 +649,8 @@ function startOwner(state: Overview): (event: StartEvent) => string | null {
 const rank = (session: SessionView): number => {
   if (session.state === 'stopped') return 0
   if (session.justStarted) return 1
-  return session.state === 'working' ? 2 : 3
+  if (session.state === 'failed') return 2
+  return session.state === 'working' ? 3 : 4
 }
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 /** By when the state began, not the last update, so a busy session does not keep moving. */
@@ -762,7 +784,7 @@ export function buildSnapshot(state: Overview): Snapshot {
     failure: state.worktreeFailure ?? state.botFailure,
     readAt: reading?.readAt ?? null,
     atLeast: reading?.atLeast ?? false,
-    botsStale: state.bots !== null && !state.botsComplete,
+    botsStale: state.bots !== null && (!state.botsComplete || state.hasNewBot),
     adjustmentsMissing: state.adjustments === null,
     privateNotFound: reading?.privateNotFound ?? false,
     // Orca's own order, so nothing moves while the list stays the same.
@@ -811,11 +833,3 @@ function linksOf(sessions: readonly SessionView[], bots: readonly BotRow[], duty
 /** A hidden project shows while something in it needs the owner, or the owner is in it. */
 export const isShown = (project: ProjectView | PrivateProjectView, viewingProjectKey?: string | null): boolean =>
   !project.hidden || (!project.private && (project.surfacedBy.length > 0 || project.key === viewingProjectKey))
-
-/** The sidebar's small red dot: this bot's stopped sessions outside the workspace in view. */
-export const blockedElsewhere = (
-  snapshot: Snapshot,
-  botId: string,
-  viewingWorkspaceKey: string | null
-): BlockedSpot[] =>
-  snapshot.blocked.filter((spot) => spot.botId === botId && spot.workspaceKey !== viewingWorkspaceKey)

@@ -3,6 +3,7 @@ import { assert, describe, test } from 'orca/testing'
 import type { Layout, Side, Theme } from '../../src/protocol.ts'
 import { words } from '../../src/ui/words.ts'
 import { inParallel, Kit, type Look, MAP_SIDES } from './kit.ts'
+import { drawn } from './only.ts'
 
 const THEMES = Object.keys(words.themes) as Theme[]
 const LAYOUTS = Object.keys(words.layouts) as Layout[]
@@ -38,13 +39,13 @@ const matrix = (dark: boolean, motion: 'on' | 'off') =>
   )
 
 describe('the 108 pictures', () => {
-  test('54 light ones, motion off', () => checkAll(matrix(false, 'off')))
-  test('54 dark ones, motion on', () => checkAll(matrix(true, 'on')))
-  test('54 dark ones, motion off: nothing red is faded', () => checkAll(matrix(true, 'off')))
+  drawn('54 light ones, motion off', () => checkAll(matrix(false, 'off')))
+  drawn('54 dark ones, motion on', () => checkAll(matrix(true, 'on')))
+  drawn('54 dark ones, motion off: nothing red is faded', () => checkAll(matrix(true, 'off')))
 })
 
 describe('other widths and places', () => {
-  test('one bot at 680 and 390 px, all bots at 1060 and 680 px', () =>
+  drawn('one bot at 680 and 390 px, all bots at 1060 and 680 px', () =>
     checkAll(
       THEMES.flatMap((theme) => [
         ...[680, 390].map((width) => ({ name: `${theme} one ${width}`, look: { fixture: 'busy' as const, view: 'one' as const, settings: { theme }, size: [width, 760] as [number, number] } })),
@@ -53,7 +54,7 @@ describe('other widths and places', () => {
         )
       ])
     ))
-  test('the sidebar at 300 and 460 px, in a bot and in a session', () =>
+  drawn('the sidebar at 300 and 460 px, in a bot and in a session', () =>
     checkAll(
       THEMES.flatMap((theme) =>
         SIDES.flatMap((side) =>

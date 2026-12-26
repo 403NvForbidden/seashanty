@@ -2,7 +2,7 @@
 /* One layout of all bots: the hub. Projects that several bots share are in the middle, the bots on both sides, and a project of only one bot hangs beside it.
    Sessions stand in a column on their own line, with level names one under the other, as many as there are; without room the canvas gets taller and the page scrolls.
    Shapes, colours and line widths come from the theme. build() works the places out once from measured sizes, without a search, also for 15 bots and 20 projects. */
-import type { LayoutDrawing } from '../drawing.ts'
+import { isFew, type LayoutDrawing } from '../drawing.ts'
 import { esc, kindOf, LOOSE, ME, THIN } from '../parts.ts'
 import { words } from '../words.ts'
 
@@ -71,8 +71,8 @@ const STYLE=`
 if(!document.getElementById('all-hub-css')){const s=document.createElement('style');s.id='all-hub-css';s.textContent=STYLE;document.head.prepend(s)}
 
 const $=(s,r)=>r.querySelector(s),$$=(s,r)=>[...r.querySelectorAll(s)],TOP=30;
-const TONE={stop:'--stop,var(--wait)',fresh:'--run',run:'--run',watch:'--watch',unknown:'--muted',done:'--muted'};
-const ORD=['stop','fresh','run','watch'];
+const TONE={stop:'--stop,var(--wait)',fresh:'--run',run:'--run',watch:'--watch',fail:'--ink',unknown:'--muted',done:'--muted'};
+const ORD=['stop','fresh','fail','run','watch'];
 let L=null,played='';
 
 /* ---------- Data: only from the engine's model ---------- */
@@ -166,7 +166,7 @@ function layout(M,sz,bl,W0,Hv,c){
   const fp=[...orph,...priv.map((k,i)=>({...k,w:k.w+(i||!orph.length?0:24),pad:i||!orph.length?0:24}))],rO=flow(fp,beside?wO+1:W),rI=flow(icell,beside?wI+1:W),hh=r=>r.length?22+r.reduce((n,v)=>n+v.h,0)+(r.length-1)*16:0,botH=beside?Math.max(hh(rO),hh(rI)):hh(rO)+hh(rI)+(rO.length&&rI.length?18:0);
   let GG=22;const need0=(n,t,b)=>t+n+22+b+4,gh=grp.map(g=>g.reduce((n,v)=>n+v.up+v.dn,0)+Math.max(0,g.length-1)*GG),coreH=S.length?S.reduce((n,p)=>n+blockH(p),0)+(S.length-1)*30+32:0;
   if(Math.max(need0(gh[0],sTop,botH),need0(gh[1],TOP+10,botH))>Hv){GG=14;gh.forEach((_,i)=>gh[i]-=Math.max(0,grp[i].length-1)*8)}
-  const top=[sTop,sR>W-need[1]-free[1]?sTop:TOP+10],cTop=sR>cx-cw/2-10?sTop:TOP+10,H=Math.max(Hv,Math.max(top[0]+gh[0],top[1]+gh[1],cTop+coreH)+22+botH+4),B=H-4-botH-20;
+  const top=[sTop,sR>W-need[1]-free[1]?sTop:TOP+10],cTop=sR>cx-cw/2-10?sTop:TOP+10,low=Math.max(sTop-22,top[0]+gh[0],top[1]+gh[1],cTop+coreH)+22+botH+4,H=Math.max(Hv,low),Hb=c.few?Math.min(H,low+(ring.length?72:24)):H,B=Hb-4-botH-20;
   // Setting the places
   const lanes=[],ctr=[];
   grp.forEach((g,i)=>{if(!g.length)return;const d=i?-1:1,X=v=>i?W-v:v,f=free[i],lw=Math.min(c.laneMax,laneW+f*.35),rest=f-(g.some(v=>v.ln.length)?lw-laneW:0),mg=rest*(ow[i]?.3:.45),gl=gapL+rest*.2,ox=4+mg,bxx=ox+ow[i]+col[i]/2,ce=ox+ow[i]+col[i],gap=GG+(g.length>1?Math.min(56,(B-top[i]-gh[i])/(g.length+1)):0);
@@ -178,8 +178,8 @@ function layout(M,sz,bl,W0,Hv,c){
       const lx=ce+gl;v.ln.forEach(l=>{const ly=n.y+l.y,xs=[X(lx),X(lx+lw)].sort((a,b)=>a-b),r=l.e.list.map((s,j)=>({s,e:l.e,x:xs[0]+IC/2,y:ly-8-PT/2-j*PT,side:'r',tw:lw-IC-10}));rows.push(...r);lanes.push({e:l.e,i,ly,colX:X(ce+4),x0:X(lx),x1:X(lx+lw),sx:xs[0]+IC/2,rows:r})});
       y+=v.dn+gap}});
   let hull=null;if(S.length){let y=cTop+16+Math.max(0,B-cTop-coreH)/2;hull=bx(cx-cw/2,y-16,cw,coreH);for(const p of S){const z=sz[p.name];N['p:'+p.name]={x:cx,y:y+z.h/2};p.free.forEach((s,j)=>rows.push({s,p:p.name,x:cx-cw/2+14+IC/2,y:y+z.h+5+z.lh+6+PT/2+j*PT,side:'r',tw:cw-IC-36}));y+=blockH(p)+30}}
-  const caps=[];const lay=(rs,y,right,kind)=>{caps.push({kind,x:right?W-(beside?wI:W)+(beside?12:0):4,y});y+=22;for(const r of rs){let x=right&&beside?W-wI:0;const oh=kind==='p'?Math.max(...r.a.map(k=>sz[k.p.name].h)):0;for(const k of r.a){if(kind==='p'){if(k.pad)seps.push(bx(x+11,y,1,r.h));putCell({...k,w:k.w-(k.pad||0)},x+(k.pad||0),y,oh)}else N['b:'+k.b.name]={x:x+k.w/2,y:y+q/2,r:q/2};x+=k.w}y+=r.h+16}};
-  if(rO.length)lay(rO,beside?H-4-hh(rO):H-4-botH,false,'p');if(!orph.length)caps.shift();if(rI.length)lay(rI,H-4-hh(rI),true,'b');
+  const caps=[];const lay=(rs,y,right,kind)=>{caps.push({kind,x:right?(beside&&c.few?Math.min(W-wI,wO+48):W-(beside?wI:W))+(beside?12:0):4,y});y+=22;for(const r of rs){let x=right&&beside?(c.few?Math.min(W-wI,wO+48):W-wI):0;const oh=kind==='p'?Math.max(...r.a.map(k=>sz[k.p.name].h)):0;for(const k of r.a){if(kind==='p'){if(k.pad)seps.push(bx(x+11,y,1,r.h));putCell({...k,w:k.w-(k.pad||0)},x+(k.pad||0),y,oh)}else N['b:'+k.b.name]={x:x+k.w/2,y:y+q/2,r:q/2};x+=k.w}y+=r.h+16}};
+  if(rO.length)lay(rO,beside?Hb-4-(c.few?botH:hh(rO)):Hb-4-botH,false,'p');if(!orph.length)caps.shift();if(rI.length)lay(rI,Hb-4-(c.few&&beside?botH:hh(rI)),true,'b');
   return {N,W,H,rows,lanes,links,hull,caps,seps,S};
 }
 
@@ -209,7 +209,7 @@ function build(root,ctx){
   const kind=p=>p.bs.length>1?'shared':p.bs.length?'own':'orphan',need=(n,all)=>n?`<span class="ah-ct w">${all?words.waitingAll(n):words.waiting(n)}</span>`:'';
   let s=topRow(ctx)+'<svg class="ah-w" aria-hidden="true"></svg>';
   for(const p of M.projs)s+=`<div class="ah-n ah-p ah-${kind(p)}${p.bs.length?'':' ah-quiet'}" data-n="p:${esc(p.name)}" style="--pw:${kind(p)==='own'?c.ownW-c.IC+4:kind(p)==='orphan'?120:sm?160:200}px"><button data-proj="${esc(p.name)}" data-key="p-${esc(p.name)}" title="${esc(h.whyAll(p.name))}" aria-pressed="false"><span class="ah-g"></span><span class="ah-lb" style="text-align:center">${projLabel(p,esc)}</span></button>${folds(p,ctx)}</div>`;
-  s+=`<div class="ah-n ah-b" data-n="${ME}"><button type="button" tabindex="-1" style="cursor:default"><span class="ah-g">${T.avatar(ME,{size:c.av})}</span><span class="ah-lb" style="text-align:center"><span class="ah-nm">${esc(RAW.owner.name)}</span>${need(RAW.owner.needs_you_total,1)}</span></button></div>`;
+  s+=`<div class="ah-n ah-b" data-n="${ME}"><button type="button" tabindex="-1" style="cursor:default"><span class="ah-g">${T.avatar(ME,{size:c.av})}</span><span class="ah-lb" style="text-align:center"><span class="ah-nm">${esc(RAW.owner.name)}</span>${RAW.owner.stopped?`<span class="ah-ct w" style="color:var(--stop)">${words.stopped(RAW.owner.stopped)}</span>`:''}${need(RAW.owner.needs_you_total,1)}</span></button></div>`;
   for(const b of M.bots){const big=b.es.length||b.chief;s+=`<div class="ah-n ah-b${big?'':' ah-quiet'}${first&&M.fresh.some(e=>e.b===b.name)?' poke':''}" data-n="b:${esc(b.name)}"><button data-bot="${esc(b.name)}" data-key="b-${esc(b.name)}" aria-pressed="false"><span class="ah-g">${T.avatar(b.name,{size:big?c.av:c.q})}</span><span class="ah-lb" style="text-align:center"><span class="ah-nm">${esc(b.name)}</span>${need(b.needs_you)}</span></button></div>`}
   map.innerHTML=s;
   const nd=id=>$(`[data-n="${CSS.escape(id)}"]`,map),lb=el=>$('.ah-lb',el),sz=Object.create(null),bl={};
@@ -220,7 +220,7 @@ function build(root,ctx){
     let r=draw();const f=Math.min(1,...r.map(x=>mh/x[2].h));if(f<.97){w=Math.max(kd==='shared'?84:44,w*f);r=draw()}
     for(const [p,g,m] of r){const n=nd('p:'+p.name),l=lb(n),x=$('.ah-ex',n);sz[p.name]={...m,g,ty:l.offsetHeight,lw:Math.max(l.offsetWidth,x?.offsetWidth||0),lh:l.offsetHeight+(x?.offsetHeight||0)}}}
   for(const el of $$('.ah-b',map)){const l=lb(el);bl[el.dataset.n]={w:l.offsetWidth,h:l.offsetHeight}}
-  L=layout(M,sz,bl,W0,Hv,c);const {N}=L,R=c.IC/2,obs=[];
+  L=layout(M,sz,bl,W0,Hv,{...c,few:isFew(ctx)});const {N}=L,R=c.IC/2,obs=[];
   root.style.minHeight=L.H+'px';map.classList.toggle('wide',L.W>W0);if(L.W>W0){map.style.width=L.W+'px';root.style.overflowX='auto'}else root.style.overflowX='';
   for(const p of M.projs){const n=N['p:'+p.name],z=sz[p.name],el=nd('p:'+p.name);el.style.left=n.x+'px';el.style.top=n.y+'px';
     $('button',el).style.cssText=`left:${-z.w/2}px;top:${-z.h/2}px;width:${z.w}px;height:${z.h}px`;$('.ah-g',el).style.cssText=`position:absolute;left:${-z.dx}px;top:${-z.dy}px`;const tl=lb(el),x=$('.ah-ex',el);tl.style.cssText=`text-align:center;left:${z.w/2-tl.offsetWidth/2}px;top:${z.h+5}px`;if(x)x.style.cssText=`left:${-x.offsetWidth/2}px;top:${z.h/2+5+z.ty}px`;
@@ -285,7 +285,7 @@ function light(root,ctx){
     $$('.ov-mote',map).forEach(e=>e.style.visibility=e.classList.contains('off')?'hidden':'');
     $$('.ah-w2',map).forEach(e=>tog(e,!tOn(L.rows[+e.dataset.t])));
     $$('[data-n]',map).forEach(n=>{const id=n.dataset.n,t=id[0]==='t'&&L.rows[+id.slice(2)];
-      tog(n,go&&!(t?tOn(t):id==='b:'+one?.bot||id==='p:'+one?.proj||id[0]==='p'&&(stopP(id.slice(2))||M.news.some(s=>'p:'+s.project===id))||E.some(e=>id==='b:'+e.b||id==='p:'+e.p)))});
+      tog(n,go&&!(id==='b:'+ME||id===ME?ctx.RAW.owner.stopped:t?tOn(t):id==='b:'+one?.bot||id==='p:'+one?.proj||id[0]==='p'&&(stopP(id.slice(2))||M.news.some(s=>'p:'+s.project===id))||E.some(e=>id==='b:'+e.b||id==='p:'+e.p)))});
     $$('.ah-cap',map).forEach(c=>tog(c,go));
   }
   $$('button[data-bot],button[data-proj]',map).forEach(b=>b.setAttribute('aria-pressed',!!ctx.pin&&(b.dataset.bot?ctx.pin.bot===b.dataset.bot:ctx.pin.proj===b.dataset.proj)));

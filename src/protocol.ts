@@ -190,9 +190,10 @@ export interface TimelineBurst {
   projects: string[]
   /** `null` is "No bot". */
   bots: (string | null)[]
-  /** Pieces of work handed out and handed in meanwhile. */
+  /** Pieces of work handed out, handed in and failed meanwhile. */
   out: number
   back: number
+  failed: number
 }
 /** More than 45 minutes without a burst of 5 minutes or more. `work`: what little there was, in ms. */
 export interface TimelinePause {
@@ -273,7 +274,7 @@ export interface TimelineDay {
   sessions: TimelineSession[]
   waiting: TimelineWaiting
   /** Work handed out to a session nobody knows: those of the others stand with them. */
-  handed: { bot: string | null; project: string | null; out: number; back: number | null }[]
+  handed: { bot: string | null; project: string | null; out: number; back: number | null; ok: boolean }[]
   /** A private project has a number and nothing else, and so has a bot that is only for private ones. */
   private: { of: 'project' | 'bot'; key: string; name: string; sessions: number }[]
   sums: { bot: string | null; project: string | null; work: number; sessions: number }[]

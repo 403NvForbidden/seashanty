@@ -25,6 +25,8 @@ export type OpenWait = Omit<WaitLine, 'end'>
 
 export interface DayInput {
   day: string
+  /** From when to when it goes; without it, from midnight to midnight by the clock of now. */
+  bounds?: Span
   now: number
   keptSince: number | null
   /** Of this day's file. */
@@ -59,7 +61,7 @@ const noMessages = (): Record<TurnBy, number> => ({ owner: 0, mail: 0, schedule:
 
 export function buildDay(input: DayInput): TimelineDay {
   const { day, now } = input
-  const [from, to] = boundsOf(day)
+  const [from, to] = input.bounds ?? boundsOf(day)
   /** Nothing can be drawn past now. */
   const end = Math.max(from, Math.min(to, now))
   const cut = (spans: readonly Span[]) => clip(spans, from, end)
@@ -142,7 +144,7 @@ export function buildDay(input: DayInput): TimelineDay {
   const dispatches: (DispatchLine | OpenDispatch)[] = [...spans.values()].filter((line) => line.kind === 'dispatch')
   for (const line of input.open?.dispatches ?? []) if (!spans.has(`dispatch ${line.id}`)) dispatches.push(line)
   dispatches.sort((x, y) => x.start - y.start)
-  const jobs: { bot: string | null; out: number; back: number | null }[] = []
+  const jobs: { bot: string | null; out: number; back: number | null; ok: boolean }[] = []
   const handed: TimelineDay['handed'] = []
   for (const line of dispatches) {
     if (isLocked(line.project)) continue
@@ -151,9 +153,9 @@ export function buildDay(input: DayInput): TimelineDay {
     if (isLockedBot(line.home ?? null)) continue
     const { start: out, ok, again, asks = [] } = line
     const bot = isLockedBot(line.bot) ? null : line.bot
-    jobs.push({ bot, out, back })
+    jobs.push({ bot, out, back, ok })
     if (line.session === null) {
-      handed.push({ bot, project: line.project, out, back })
+      handed.push({ bot, project: line.project, out, back, ok })
       continue
     }
     // Also when it has no turns: Orca deleted them before anybody read them, or its agent has no times.
@@ -253,9 +255,8 @@ function unreadIn(times: readonly number[], a: number, b: number): Span[] {
 }
 
 /** What a day comes to when its detail goes. */
-export function sumsOf(day: string, lines: readonly Line[], ownerOf: (session: string, recorded: string | null) => string | null) {
-  const [, to] = boundsOf(day)
-  const { sessions, projects } = buildDay({ day, now: to, keptSince: null, lines, ownerOf })
+export function sumsOf(day: string, lines: readonly Line[], ownerOf: (session: string, recorded: string | null) => string | null, bounds = boundsOf(day)) {
+  const { sessions, projects } = buildDay({ day, bounds, now: bounds[1], keptSince: null, lines, ownerOf })
   const groups = new Map<string, TimelineSession[]>()
   for (const session of sessions) {
     if (session.pieces.length === 0) continue

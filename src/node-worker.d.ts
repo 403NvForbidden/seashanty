@@ -12,11 +12,14 @@ declare module 'node:fs/promises' {
     stat(): Promise<Stats>
     read(buffer: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }>
     writeFile(text: string): Promise<void>
+    sync(): Promise<void>
     close(): Promise<void>
   }
   export const constants: { readonly O_RDONLY: number; readonly O_NONBLOCK: number }
-  export function open(path: string, flags: 'wx' | 'a' | number, mode?: number): Promise<FileHandle>
+  export function open(path: string, flags: 'r' | 'r+' | 'wx' | 'a' | number, mode?: number): Promise<FileHandle>
   export function rename(from: string, to: string): Promise<void>
+  export function link(from: string, to: string): Promise<void>
+  export function copyFile(from: string, to: string): Promise<void>
   export function readdir(path: string): Promise<string[]>
   export function realpath(path: string): Promise<string>
   export function lstat(path: string): Promise<Stats>

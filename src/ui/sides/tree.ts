@@ -25,10 +25,10 @@ const CSS=`
 .t1-i{flex:none;position:relative;width:52px;height:52px;display:grid;place-items:center}
 .t1-n{word-break:keep-all;min-width:0;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .t1 .t1-s[data-k=stop]{gap:14px;min-height:72px;font-size:18px;line-height:24px;color:var(--stop)}
-.t1 .t1-s[data-k=watch]{min-height:36px;font-size:14px;line-height:19px;font-weight:400;color:var(--muted)}
-.t1-s[data-k=watch] .t1-i{width:28px;height:28px}
+.t1 .t1-s:is([data-k=watch],[data-k=fail]){min-height:36px;font-size:14px;line-height:19px;font-weight:400;color:var(--muted)}.t1 .t1-s[data-k=fail]{color:var(--ink)}
+.t1-s:is([data-k=watch],[data-k=fail]) .t1-i{width:28px;height:28px}
 /* When a name takes two lines, rows are further apart than its lines; one line stays as it is */
-.t1-s:is([data-k=watch],[data-k=done]) .t1-n{margin:5px 0}
+.t1-s:is([data-k=watch],[data-k=fail],[data-k=done]) .t1-n{margin:5px 0}
 /* Just finished: pale grey, still */
 .t1 .t1-s[data-k=done]{min-height:36px;font-size:14px;line-height:19px;font-weight:400;color:var(--muted)}
 .t1-s[data-k=done] .t1-i{width:28px;height:28px}
@@ -45,7 +45,10 @@ const CSS=`
 .one .t1-p.low:not(.bad) .t1-bx>*{opacity:.5}
 .one .t1-h h3{font-size:16px}
 .one ul{margin-top:10px}
-.t1-dots{display:flex;flex-wrap:wrap;min-width:0}
+.t1-dots{display:flex;flex-wrap:wrap;min-width:0;flex:1;container-type:inline-size}.one .t1-p.low .t1-h{align-items:flex-start}
+.one li:has(>.sdx-d){container-type:inline-size}
+/* One that waits has a row to itself, for its name */
+.t1-dots .sdx-d[data-k=stop]{margin:0 calc(100% - 24px) 6px 0}.one li>.sdx-d[data-k=stop]{margin-block:4px}
 .t1-here{--far:1.2;display:flex;align-items:center;gap:16px;padding:12px 0}
 .t1-here .t1-i{width:76px;height:76px}
 .t1-here h2{font-size:20px;line-height:27px;font-weight:600;word-break:keep-all;text-wrap:balance}
@@ -65,7 +68,7 @@ const CSS=`
 @media (max-width:339px){.t1{--pad:16px;--av:68px;--bx:56px;--in:calc(var(--x) + 24px)}.t1.one{--av:64px;--in:calc(var(--x) + 20px)}.t1 ul{padding-left:calc(var(--bx)/2 + 14px)}.t1-here{gap:14px}.t1-here .t1-i{width:64px;height:64px}.t1-here{gap:10px}.t1-here h2{font-size:16px;line-height:22px}}
 @media (max-height:520px){.t1{padding-top:16px}.t1 .t1-p,.t1.calm .t1-p{margin-top:16px}.t1.one{--av:60px}}
 `;
-const SIZE={stop:32,watch:26,done:26},WORK=['stop','fresh','run'];
+const SIZE={stop:32,watch:26,fail:26,done:26},WORK=['stop','fresh','run'];
 const px=(el,k)=>{const d=document.createElement('i');d.style.cssText=`position:absolute;visibility:hidden;width:var(${k})`;el.append(d);const w=d.getBoundingClientRect().width;d.remove();return Math.round(w)};
 
 function render(root,ctx){
@@ -108,10 +111,10 @@ function wires(root,ctx){
     const to=(i,gap,r=10)=>drop(cx,b.b-3,i.x-gap,i.m,r),way=(i,r=10)=>a?`M${x} ${a.b}V${b.m-R}Q${x} ${b.m} ${x+R} ${b.m}H${cx}V${i.m-r}Q${cx} ${i.m} ${cx+r} ${i.m}H${i.x}`:to(i,0);
     // The dots of other projects: in a row, more rows when there is no room, with a thin line for each
     const rows={};p.querySelectorAll('.t1-dots .sdx-d').forEach(q=>{const i=of(q);rows[Math.round(i.m)]=i});
-    Object.values(rows).forEach((z,j)=>{const X=b.r+5;thin+=line(j?drop(X,b.m,z.x+z.w/2,z.m,6):`M${b.r+1} ${b.m}H${z.x+z.w/2}`,Tn,pale)});
+    Object.values(rows).forEach((z,j)=>{const X=b.r+5;thin+=line(j?drop(X,b.m,z.x+z.w/2,z.m,6):`M${b.r+1} ${b.m}L${z.x+z.w/2} ${z.m}`,Tn,pale)});
     p.querySelectorAll('.sdx-d').forEach(q=>{const i=of(q),k=q.dataset.k,li=q.closest('ul'),d=li&&to(i,-8);
       if(li){if(k==='stop')top+=line(to(i,-5),2.5,'var(--stop)');else thin+=line(d,Tn,pale)}
-      if(k==='fresh'){lit+=line(main(b),7,c)+(li?line(to(i,-6),4,'var(--run)'):line(`M${b.r+1} ${b.m}H${i.x+6}`,4,'var(--run)'));go.push(li?way(i):`M${x} ${a.b}V${b.m-R}Q${x} ${b.m} ${x+R} ${b.m}H${i.x+8}`)}});
+      if(k==='fresh'){lit+=(a?line(main(b),7,c):'')+(li?line(to(i,-6),4,'var(--run)'):line(`M${b.r+1} ${b.m}H${i.x+6}`,4,'var(--run)'));go.push(li?way(i):`M${x} ${a.b}V${b.m-R}Q${x} ${b.m} ${x+R} ${b.m}H${i.x+8}`)}});
     if(one&&a&&p.classList.contains('mine'))own+=line(main(b),8,c);
     const h=p.querySelector('.t1-here');
     if(h){const i=of(h.querySelector('.t1-i')),k=h.dataset.k;top+=line(to(i,8,14),7,'var(--k)');if(k==='run')run.push(way(i,14));if(k==='fresh')go.push(way(i,14))}

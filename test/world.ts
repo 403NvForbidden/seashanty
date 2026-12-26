@@ -58,7 +58,11 @@ export class World {
   mostRunning = 0
   /** How long `worktree ps` takes, on this clock. */
   takes = 0
+  /** The same for `bot list`. */
+  listTakes = 0
   failing: 'worktree' | 'bot' | 'plugin' | null = null
+  /** Orca is not where the plugin looks. */
+  missing: 'not-mac' | 'no-orca' | null = null
   storage = new Map<string, unknown>()
   /**
    * Orca's storage.json, as its 1.4.318 code treats it: cut off, it reads as `null` and the next
@@ -162,6 +166,7 @@ export class World {
       this.running -= 1
       return { kind: 'ok', stdout }
     }
+    if (args[0] === 'bot' && args[1] === 'list' && this.listTakes) await new Promise<void>((go) => void this.waiting.push({ until: this.now + this.listTakes, go }))
     if (args[0] === 'bot' && args[1] === 'list') return ok({ bots: this.bots, unreachable: [] })
     if (args[0] === 'bot') {
       const id = args[4]!
@@ -224,7 +229,7 @@ export async function start(world: World, results: Record<string, unknown> = {})
         env: { HOME: '/fake', ORCA_USER_DATA_PATH: join(world.root, 'data'), ORCA_REMOTE_PAIRING: 'x' },
         now: () => world.now,
         elapsed: () => world.up,
-        app: join(world.root, 'Orca.app'),
+        where: async () => (world.missing ? { missing: world.missing } : { app: join(world.root, 'Orca.app') }),
         timer: false,
         timeline: world.timeline ? { folder: join(world.root, 'timeline') } : null
       })
@@ -234,7 +239,7 @@ export async function start(world: World, results: Record<string, unknown> = {})
   const worker = await mountWorker(module, { host })
   workers.push(worker)
   const settle = async () => {
-    if (world.takes) await turn()
+    if (world.takes || world.listTakes) await turn()
     else await backend.settled()
     await turn()
   }

@@ -4,8 +4,8 @@
   "pluginApi": 1,
   "id": "seashanty",
   "name": "Sea Shanty",
-  "version": "0.1.0",
-  "description": "One calls, the crew pulls together. A map for agent workflow orchestration in Orca: which bot works in which project, which Claude Code and Codex sessions it has there, and which ones need you. With a timeline of who worked when. Full page, sidebar panel and status bar; no network use.",
+  "version": "0.1.1",
+  "description": "Mac only. One calls, the crew pulls together. A map for agent workflow orchestration in Orca: which bot works in which project, which Claude Code and Codex sessions it has there, and which ones need you. With a timeline of who worked when. Full page, sidebar panel and status bar; no network use.",
   "author": {
     "name": "403NvForbidden"
   },
@@ -34,7 +34,7 @@
     },
     {
       "path": "images/sidebar.png",
-      "alt": "A session on the left, and in the sidebar the path from its bot to the project to this session. Other sessions are dots.",
+      "alt": "A session on the left, and in the sidebar the path from its bot to the project to this session. Other sessions are dots; one that needs you has its name in red.",
       "caption": "The sidebar shows where this session belongs"
     },
     {

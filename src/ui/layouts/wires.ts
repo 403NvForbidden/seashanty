@@ -1,13 +1,15 @@
 // @ts-nocheck -- Untyped strings of HTML, checked in a browser by test/ui/drawings.test.ts.
 /* The left to right layout: bots on the left, projects on the right, sessions beside their project.
    render only puts things in; wires measures them, sets their places and draws the lines, so the containers of all six themes fit. All class names begin with ol-. */
-import type { LayoutDrawing } from '../drawing.ts'
+import { isFew, type LayoutDrawing } from '../drawing.ts'
 import { esc, kindOf } from '../parts.ts'
 import { words } from '../words.ts'
 
 const css=`
 .ol{position:relative;width:100%;height:100%;overflow:auto hidden}
-.ol-in{position:relative;min-width:960px}
+.ol-in{position:relative;min-width:960px}.ol.few .ol-in{min-width:600px}
+/* With little to draw it fits a narrow page: names under the bots, and long ones cut */
+.ol.slim :is(.ol-nm,.ol-b.under) b{max-width:140px;overflow:hidden;text-overflow:ellipsis}
 .ol-w{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .ol-w path{fill:none}
 .ol-w .halo{stroke:var(--bg)}
@@ -20,7 +22,7 @@ const css=`
 .ol svg{display:block;flex:none}
 .ol b{display:block;font-weight:600;white-space:nowrap}
 .ol i{display:block;font-size:12px;line-height:17px;color:var(--muted);white-space:nowrap}
-.ol .nd{color:var(--wait);font-weight:600}
+.ol .nd{color:var(--wait);font-weight:600}.ol .st{color:var(--stop)}
 .ol .sh{color:var(--ink);font-weight:600}
 .ol-g{flex:none;display:block;line-height:0}
 .ol-b{display:flex;align-items:center;gap:12px;font-size:16px;line-height:22px;text-align:right}
@@ -38,7 +40,7 @@ const css=`
 .ol-o .ol-c{height:var(--h);max-width:224px;margin:4px 0 2px;gap:6px}
 .ol-lock{display:flex;align-items:center;gap:8px;min-height:28px;font-size:14px;line-height:19px}
 .ol-lock b{font-weight:500}
-.ol [data-kind]{--st:var(--done)}.ol :is([data-kind=run],[data-kind=fresh]){--st:var(--run)}.ol [data-kind=stop]{--st:var(--stop)}.ol [data-kind=watch]{--st:var(--watch)}
+.ol [data-kind]{--st:var(--done)}.ol :is([data-kind=run],[data-kind=fresh]){--st:var(--run)}.ol [data-kind=stop]{--st:var(--stop)}.ol [data-kind=watch]{--st:var(--watch)}.ol [data-kind=fail]{--st:var(--ink)}
 .ol-c{display:flex;align-items:center;gap:8px;padding:0 10px 0 8px;border:1px solid color-mix(in srgb,var(--st) 55%,var(--hair));border-radius:9px;background:color-mix(in srgb,var(--st) 6%,var(--panel))}
 .ol-c em{font-style:normal;font-size:12px;font-weight:600;color:var(--st);white-space:nowrap;flex:none}
 .ol-c b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:14px}
@@ -72,7 +74,7 @@ const css=`
 const $=(s,r)=>r.querySelector(s), $$=(s,r)=>[...r.querySelectorAll(s)];
 const lerp=(a,b,k)=>a+(b-a)*k, clamp=(a,x,b)=>Math.max(a,Math.min(b,x)), sum=a=>a.reduce((x,y)=>x+y,0);
 const bez=(x0,y0,x1,y1)=>{const d=(x1-x0)*.5;return `C${x0+d} ${y0} ${x1-d} ${y1} ${x1} ${y1}`};
-const RANK=['stop','fresh','run','watch'], STEP_Y=5;
+const RANK=['stop','fresh','fail','run','watch'], STEP_Y=5;
 let last=null;
 
 /* From top to bottom in the order of the shell (shared ones on top, few crossings, pinned ones first in their group); projects of only the main bot are in the top row */
@@ -85,11 +87,12 @@ function gather(ctx,n){
   const {D,h}=ctx,es=D.edges.filter(e=>e.p===n),lo=D.loose.find(e=>e.p===n),all=[...es,lo].filter(Boolean),pick=k=>all.flatMap(e=>e[k]);
   return {p:h.project(n),n,es,live:pick('list').sort((a,b)=>RANK.indexOf(kindOf(a))-RANK.indexOf(kindOf(b))),done:pick('done').sort((a,b)=>a.hours-b.hours),unknown:pick('unknown'),loose:lo?lo.done.length:0,total:h.totalOf(n)};
 }
-const size=root=>({W:Math.max(960,root.clientWidth),H:root.clientHeight});
+const size=(root,ctx)=>({W:Math.max(isFew(ctx)?600:960,root.clientWidth),H:root.clientHeight});
+const slimOf=(W,ctx)=>W<960&&isFew(ctx);
 const tightOf=H=>H<690, touch=()=>innerWidth<=640;
 
 function render(root,ctx){
-  const {RAW,D,theme:T,h}=ctx,{W,H}=size(root),tight=tightOf(H),t=clamp(0,(W-1010)/300,1);
+  const {RAW,D,theme:T,h}=ctx,{W,H}=size(root,ctx),slim=slimOf(W,ctx),tight=slim||tightOf(H),t=clamp(0,(W-1010)/300,1);
   const A=arrange(ctx),R=tight?31:Math.round(lerp(34,41,t));
   const need=n=>n?`<i class="nd">${words.waiting(n)}</i>`:'', fresh=b=>D.edges.some(e=>e.b===b&&e.hot);
   const g=(n,s)=>`<span class="ol-g">${T.avatar(n,{size:s})}</span>`;
@@ -97,7 +100,7 @@ function render(root,ctx){
     return `<button class="ol-b x ${cls} ${fresh(n)?'new':''}" data-bot="${esc(n)}" data-key="b-${esc(n)}" aria-pressed="false">${cls?g(n,s)+tx:tx+g(n,s)}</button>`};
   const chiefs=A.chief.map(n=>{const b=RAW.bots.find(b=>b.name===n);
     return tight?`<button class="ol-b x" data-chief data-bot="${esc(n)}" data-key="b-${esc(n)}" aria-label="${esc(n)}" aria-pressed="false">${g(n,2*R)}</button><span class="ol-t ol-ct x" data-b="${esc(n)}"><b style="font-size:15px;line-height:20px">${esc(n)}</b></span><span class="ol-t ol-cn x" data-b="${esc(n)}">${need(b.needs_you)}</span>`:bot(n,2*R,'under').replace('data-bot','data-chief data-bot')}).join('');
-  const me=`<div class="ol-b x ol-me ${tight?'':'under'}">${tight?'':g(RAW.owner.name,2*R)}<span><b>${esc(RAW.owner.name)}</b>${RAW.owner.needs_you_total?`<i class="nd">${words.waitingAll(RAW.owner.needs_you_total)}</i>`:''}</span>${tight?g(RAW.owner.name,2*R):''}</div>`;
+  const me=`<div class="ol-b x ol-me ${tight?'':'under'}">${tight?'':g(RAW.owner.name,2*R)}<span><b>${esc(RAW.owner.name)}</b>${RAW.owner.stopped?`<i class="nd st">${words.stopped(RAW.owner.stopped)}</i>`:''}${RAW.owner.needs_you_total?`<i class="nd">${words.waitingAll(RAW.owner.needs_you_total)}</i>`:''}</span>${tight?g(RAW.owner.name,2*R):''}</div>`;
   // Containers: shared ones all have one width, and the tallest stays under the limit; one of a single bot is a size smaller
   const rows=[...A.own,...A.P].map(n=>gather(ctx,n)),box=(r,w)=>T.box(r.p,{w,live:r.live.length,slots:h.slots(r.n,null)}),maxH=tight?94:clamp(96,94+(H-700)*.15,122),hOf=(r,w)=>{const m=/^\s*<svg[^>]*?\sheight="([\d.]+)/.exec(box(r,w));return m?+m[1]:w*.8};
   let bw=Math.round(tight?116:lerp(124,146,t));const top=w=>Math.max(...rows.filter(r=>r.es.length>1).map(r=>hOf(r,w)),1);
@@ -110,7 +113,7 @@ function render(root,ctx){
   const size2=r=>(r.p.private?'':words.workspaces(r.p.workspaces)+words.comma)+words.sessions(r.total), about=r=>(r.es.length>1&&!r.p.private?words.botCount(r.es.length)+words.comma:'')+size2(r);
   const proj=rows.map(r=>{const sh=r.es.length>1,w=sh?bw:Math.round(bw*.8),N=esc(r.n);
     return `<button class="ol-box x" data-w="${w}" data-proj="${N}" data-key="p-${N}" title="${esc(h.whyAll(r.n))}" aria-label="${N}${words.comma}${esc(about(r))}" aria-pressed="false">${box(r,w)}</button>
-<div class="ol-t ol-nm x" data-p="${N}"><b style="font-size:${sh?(tight?17:Math.round(lerp(18,21,t))):15}px;line-height:${sh?26:20}px">${N}</b></div><div class="ol-t ol-mt x" data-p="${N}">${sh&&!r.p.private?`<i class="sh">${words.botCount(r.es.length)}</i>`:''}${tight||r.p.private?`<i>${size2(r)}</i>`:`<i>${words.workspaces(r.p.workspaces)}</i><i>${words.sessions(r.total)}</i>`}</div>`
+<div class="ol-t ol-nm x" data-p="${N}"><b style="font-size:${sh?(tight?17:Math.round(lerp(18,21,t))):15}px;line-height:${sh?26:20}px">${N}</b></div><div class="ol-t ol-mt x" data-p="${N}">${sh&&!r.p.private?`<i class="sh">${words.botCount(r.es.length)}</i>`:''}${tight&&!slim||r.p.private?`<i>${size2(r)}</i>`:`<i>${words.workspaces(r.p.workspaces)}</i><i>${words.sessions(r.total)}</i>`}</div>`
     +(sh?r.es.map(e=>`<span class="ol-plug ol-g x" data-b="${esc(e.b)}" data-p="${N}" title="${esc(e.b)}">${T.avatar(e.b,{size:tight?26:30})}</span>`).join(''):'')
     +r.live.map(s=>card(s,r.n)).join('')+old(r)}).join('');
   const aw=tight?58:Math.round(lerp(62,76,t));
@@ -118,7 +121,7 @@ function render(root,ctx){
   // Private: a lock, a name, a total, and nothing else
   const lock=D.locked.map(e=>`<button class="ol-lock x" data-proj="${esc(e.p)}" data-key="p-${esc(e.p)}" aria-pressed="false">${h.lock}<b>${esc(e.p)}</b><i>${words.sessions(e.n)}</i></button>`).join('');
   const k=thick(T),line=w=>`<svg width="26" height="12" viewBox="0 0 26 12" aria-hidden="true"><path d="M0 6H26" stroke="currentColor" stroke-width="${w}"/></svg>`;
-  root.innerHTML=`<style>${css}</style><div class="ol ${ctx.motion&&ctx.enter?'pre':''}"><div class="ol-in"><svg class="ol-w" aria-hidden="true"></svg>${me}${chiefs}${A.B.map(n=>bot(n,2*R,'',true)).join('')}
+  root.innerHTML=`<style>${css}</style><div class="ol ${isFew(ctx)?'few ':''}${slim?'slim ':''}${ctx.motion&&ctx.enter?'pre':''}"><div class="ol-in"><svg class="ol-w" aria-hidden="true"></svg>${me}${chiefs}${A.B.map(n=>bot(n,2*R,slim?'under':'',true)).join('')}
 ${D.idle.length?`<p class="ol-lab x ol-l1">${words.idleBots}</p>`:''}<div class="ol-idle">${D.idle.map(n=>bot(n,tight?42:58,tight?'after':'under')).join('')}</div>
 ${proj}${lone?`<p class="ol-lab x ol-l2">${words.looseProjects}</p>`:''}<div class="ol-alone">${lone}</div><div class="ol-lk">${lock}</div>
 <div class="ol-k">${h.STEP.map(s=>`<span>${line(s[1]*k)}${s[2]}</span>`).join('')}<p></p></div></div></div>`;
@@ -129,13 +132,13 @@ const thick=T=>clamp(.85,(T.lines.branch||4)/4.5,1.2);
 function wires(root,ctx){
   const ol=$('.ol',root);if(!ol) return;
   const inn=$('.ol-in',ol);root.style.minHeight='';inn.style.height='';
-  const {D,theme:T,h}=ctx,svg=$('.ol-w',ol),{W,H:H0}=size(root),tight=!$('.ol-me.under',ol),t=clamp(0,(W-1010)/300,1),A=arrange(ctx),q=s=>CSS.escape(s);
+  const {D,theme:T,h}=ctx,svg=$('.ol-w',ol),{W,H:H0}=size(root,ctx),few=isFew(ctx),slim=slimOf(W,ctx),tight=!$('.ol-me.under',ol),t=clamp(0,(W-1010)/300,1),A=arrange(ctx),q=s=>CSS.escape(s);
   ol.classList.remove('enter'); // Nothing may be scaled by an entrance while it is measured
   const put=(el,x,y)=>{if(el){el.style.left=x+'px';el.style.top=y+'px'}}, wh=el=>[el.offsetWidth,el.offsetHeight];
   const pic=el=>{const s=$('svg',el);return s?[s.width.baseVal.value,s.height.baseVal.value]:wh(el)};
   const R=$('.ol-me .ol-g',ol).offsetHeight/2;
   // The height of a row: the tallest of container, sessions and name
-  const cardH=touch()?44:tight?30:34,gap=tight?4:6,pgap=16,cw=tight?214:Math.round(lerp(222,268,t));
+  const cardH=touch()?44:tight?30:34,gap=tight?4:6,pgap=16,cw=slim?Math.round(clamp(150,W*.3,214)):tight?214:Math.round(lerp(222,268,t));
   ol.style.setProperty('--h',(touch()?44:28)+'px');
   $$('.ol-in>.ol-d',ol).forEach(e=>e.style.width=cw+'px');
   const at=b=>{const i=[...A.chief,...A.B].indexOf(b);return i<0?99:i};
@@ -148,21 +151,23 @@ function wires(root,ctx){
   // The bottom row: bots without a project, projects without a bot, private projects
   const idle=$('.ol-idle',ol),alone=$('.ol-alone',ol),lk=$('.ol-lk',ol),g2=tight?20:lerp(12,24,t),natural=el=>{el.style.width='max-content';const w=el.offsetWidth;el.style.width='';return w};
   idle.style.columnGap=g2+'px';alone.style.columnGap=(tight?18:28)+'px';
-  const lkW=lk.children.length?lk.offsetWidth+(tight?20:32):0,room=W-lkW-(tight?24:44),wi=natural(idle),wa=natural(alone);let iw=wi,al=wa;
+  const lkW=lk.children.length?lk.offsetWidth+(tight?20:32):0,room=W-lkW-(tight?24:44),least=c=>$(c,ol)?.offsetWidth||0,l1=least('.ol-l1'),wi=Math.max(natural(idle),l1),wa=Math.max(natural(alone),least('.ol-l2'));let iw=wi,al=wa;
   if(wi+wa>room){iw=Math.min(wi,Math.max(room*.42,room-wa));idle.style.width=Math.ceil(iw)+1+'px';
     // Once they wrap, only the width really used counts, and the rest goes to the right
-    iw=Math.max(0,...[...idle.children].map(e=>e.offsetLeft+e.offsetWidth));al=Math.min(wa,room-iw)}
+    iw=Math.max(l1,...[...idle.children].map(e=>e.offsetLeft+e.offsetWidth));al=Math.min(wa,room-iw)}
   idle.style.width=Math.ceil(iw)+1+'px';alone.style.width=Math.ceil(al)+1+'px';
-  const band=Math.max(idle.offsetHeight,alone.offsetHeight,lk.offsetHeight),tail=band+22+(tight?28:32),sp=8,used=sum(mid.map(r=>r.need))+sp*Math.max(0,mid.length-1),bg=2*R+(tight?8:12);
+  const band=Math.max(idle.offsetHeight,alone.offsetHeight,lk.offsetHeight),tail=band+22+(tight?28:32),sp=8,used=sum(mid.map(r=>r.need))+sp*Math.max(0,mid.length-1),under=slim?Math.max(0,...$$('.ol-b.under>span:last-child',ol).map(e=>e.offsetHeight)):0,bg=2*R+(tight?8:12)+under;
   const H=Math.max(H0,Math.ceil(y0+Math.max(used,A.B.length*bg)+tail+8));
   inn.style.height=H+'px';if(H>H0) root.style.minHeight=H+'px';
-  const y1=H-tail-8,slack=(y1-y0-used)/Math.max(1,mid.length);
+  // What little there is stays together at the top; only the key is at the bottom
+  const Hb=few?Math.min(H,Math.ceil(y0+Math.max(used,A.B.length*bg)+tail+(mid.length?96:24))):H;
+  const y1=Hb-tail-8,slack=(y1-y0-used)/Math.max(1,mid.length);
   own.forEach((r,i)=>r.y=yTop+i*stepT);
   // Height that is left goes to the rows, half above and half below
   let y=y0+slack/2;mid.forEach(r=>{r.y=y+r.need/2;y+=r.need+slack+sp});
   // Across: the columns of bots, projects and sessions
-  const mw=Math.max(...$$('.ol-b:not(.under):not(.after):not(.ol-me) > span:first-child:not(.ol-g)',ol).map(e=>e.offsetWidth),0),bx=tight?Math.max(mw+16+R,$('.ol-me',ol).offsetWidth+R+24):Math.max(lerp(178,222,t),mw+12+R);
-  const cx=W-cw,nameW=Math.max(0,...rows.flatMap(r=>[r.nm.offsetWidth,r.mt.offsetWidth])),fan=lerp(34,52,t),tx=cx-fan-10-nameW-lerp(0,26,t),sx=tx-14-colW;
+  const mw=Math.max(...$$('.ol-b:not(.under):not(.after):not(.ol-me) > span:first-child:not(.ol-g)',ol).map(e=>e.offsetWidth),0),bx=slim?Math.max(R,...$$('.ol-b.under',ol).map(e=>e.offsetWidth/2))+2:tight?Math.max(mw+16+R,$('.ol-me',ol).offsetWidth+R+24):Math.max(lerp(178,222,t),mw+12+R);
+  const cx=W-cw,nameW=Math.max(0,...rows.flatMap(r=>[r.nm.offsetWidth,r.mt.offsetWidth])),fan=slim?22:lerp(34,52,t),tx=cx-fan-10-nameW-lerp(0,26,t),sx=tx-14-colW;
   // A bot: in the middle of its projects, not too near to another
   const BP=Object.create(null),rowY=n=>rows.find(r=>r.n===n)?.y??y0;
   A.chief.forEach((n,i)=>BP[n]=[bx,yTop+i*stepT]);
@@ -171,10 +176,10 @@ function wires(root,ctx){
    for(let i=N-1;i>=0;i--) up[i]=Math.max(Math.min(want[i],i<N-1?up[i+1]-bg:1e9),y0+bg/2+i*bg);
    A.B.forEach((n,i)=>BP[n]=[bx,(dn[i]+up[i])/2])}
   for(const n in BP){const el=$(`.ol-b[data-bot="${q(n)}"]`,ol),[w,hh]=wh(el),[X,Y]=BP[n];put(el,el.classList.contains('under')?X-w/2:X+R-w,el.classList.contains('under')?Y-R:Y-hh/2)}
-  const me=$('.ol-me',ol),mx=bx-2*R-(tight?24:lerp(26,40,t));put(me,tight?mx+R-me.offsetWidth:mx-me.offsetWidth/2,yTop-(tight?me.offsetHeight/2:R));
+  const me=$('.ol-me',ol),mx=bx-2*R-(tight?24:lerp(26,40,t));put(me,slim?0:tight?mx+R-me.offsetWidth:mx-me.offsetWidth/2,yTop-(tight?me.offsetHeight/2:R));
   $$('.ol-ct',ol).forEach(e=>put(e,bx+R+12,BP[e.dataset.b][1]-26));$$('.ol-cn',ol).forEach(e=>put(e,bx+R+12,BP[e.dataset.b][1]+7));
-  const yb=H-tail+22,yl=H-tail+(tight?2:0),ax=Math.max(iw+(iw?(tight?24:44):0),Math.min(sx,W-lkW-al-1));
-  put($('.ol-l1',ol),0,yl);put($('.ol-l2',ol),ax,yl);put(idle,0,yb);put(alone,ax,yb);put(lk,W-lk.offsetWidth,yb);
+  const yb=Hb-tail+22,yl=Hb-tail+(tight?2:0),beside=iw+(iw?(tight?24:44):0),ix=few&&!rows.length?Math.max(0,(W-lkW-beside-al)/2):0,ax=ix+(few&&!rows.length?beside:Math.max(beside,Math.min(sx,W-lkW-al-1)));
+  put($('.ol-l1',ol),ix,yl);put($('.ol-l2',ol),ax,yl);put(idle,ix,yb);put(alone,ax,yb);put(lk,W-lk.offsetWidth,yb);
   /* ---------- Lines ---------- */
   const k=thick(T),out=[],run=[],order=rows.map(r=>r.n),port={},ends=[];
   const col=b=>`--c:var(${h.botVar(b)})`;
@@ -230,7 +235,7 @@ function light(root,ctx){
   const {D,h}=ctx,hot=D.edges.filter(e=>e.hot),f=ctx.hover||ctx.pin,on=f?D.edges.filter(e=>f.bot?e.b===f.bot:e.p===f.proj):[],byId=new Map(D.ses.map(s=>[s.id,s])),stuck=D.ses.filter(s=>kindOf(s)==='stop').map(s=>({b:s.bot,p:s.project}));
   ol.classList.toggle('foc',!!f);ol.classList.toggle('lit',!!hot.length);
   const any=(a,b,p)=>a.some(e=>(!b||e.b===b)&&(!p||e.p===p));
-  for(const n of $$('.x',ol)){const d=n.dataset;let v=false,keep=false;
+  for(const n of $$('.x',ol)){const d=n.dataset;let v=false,keep=!!ctx.RAW.owner.stopped&&n.matches('.ol-me');
     if(d.sid){const s=byId.get(d.sid);v=!!s&&(s.fresh||(f?.bot?s.bot===f.bot:f?.proj===s.project));keep=!!s&&kindOf(s)==='stop'}
     else{const b=d.bot||d.b,p=d.proj||d.p;
       if(b||p){keep=!n.matches('.ol-d')&&!(!b&&n.matches('.edge'))&&any(stuck,b,p);

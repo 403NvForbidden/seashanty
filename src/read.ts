@@ -2,17 +2,22 @@
 // The output holds conversation text and paths: they stop here. Nothing is logged, and a failure
 // names a field, never a value.
 import { createHash } from 'node:crypto'
+import { join } from 'node:path'
 import { cleanLabel, cleanSessionName } from './model.ts'
 import type { BotRow, FailureReason, ReadResult, SessionRow, WorkspaceRow } from './types.ts'
+import { COMMAND, type Where } from './where.ts'
 
-export const ORCA_BIN = '/Applications/Orca.app/Contents/Resources/bin/orca'
 export const TIMEOUT_MS = 10_000
 export const MAX_BUFFER = 16 * 1024 * 1024
 /**
  * Everything else stays behind. Orca's client also obeys ORCA_REMOTE_PAIRING, and its launcher
- * runs whatever ORCA_CLI_COMMAND names: either would send the commands elsewhere.
+ * runs whatever ORCA_CLI_COMMAND names: either would send the commands elsewhere. ORCA_USER_DATA_PATH says
+ * which Orca on this Mac started the plugin: without it an Orca with its data in another folder is not asked,
+ * but the usual one.
  */
-const ALLOWED_ENV = ['HOME', 'PATH', 'USER', 'TMPDIR', 'LANG']
+const ALLOWED_ENV = ['HOME', 'PATH', 'USER', 'TMPDIR', 'LANG', 'ORCA_USER_DATA_PATH']
+export const envFor = (env: Record<string, string | undefined>): Record<string, string> =>
+  Object.fromEntries(ALLOWED_ENV.flatMap((name) => (env[name] === undefined ? [] : [[name, env[name]!]])))
 const MAX_PAGES = 50
 const ITEM_READS_AT_ONCE = 4
 
@@ -163,6 +168,7 @@ function parseSession(value: unknown, all: Rows): SessionRow {
   const agent = all.check(object, value, at)
   const activity = isObject(agent.activity) ? agent.activity : {}
   const main = isObject(agent.mainAgent) ? agent.mainAgent.state : null
+  const failed = (isObject(agent.mainAgent) && agent.mainAgent.outcome === 'failure') || activity.status === 'failed'
   const parent = all.check(textOrNull, agent.parentPaneKey, `${at}.parentPaneKey`)
   all.check(number, agent.updatedAt, `${at}.updatedAt`)
   return {
@@ -173,6 +179,7 @@ function parseSession(value: unknown, all: Rows): SessionRow {
     agent: AGENT.test(all.check(text, agent.agentType, `${at}.agentType`)) ? String(agent.agentType) : 'unknown',
     mainState: typeof main === 'string' ? main : null,
     monitoring: agent.workingMode === 'monitoring',
+    ...(failed ? { failed } : {}),
     stateStartedAt: all.check(number, agent.stateStartedAt, `${at}.stateStartedAt`)
   }
 }
@@ -322,12 +329,12 @@ export interface Reader {
   needsYou(botIds: readonly string[]): Promise<Record<string, ReadResult<number>>>
 }
 
-export function createReader(run: Run, baseEnv: Record<string, string | undefined>): Reader {
-  const env = Object.fromEntries(
-    ALLOWED_ENV.flatMap((name) => (baseEnv[name] === undefined ? [] : [[name, baseEnv[name]]]))
-  )
+export function createReader(run: Run, baseEnv: Record<string, string | undefined>, where: () => Promise<Where>): Reader {
+  const env = envFor(baseEnv)
 
   async function orca(args: readonly string[]): Promise<Failed | { status: 'ran'; stdout: string }> {
+    const found = await where()
+    if ('missing' in found) return failed(found.missing)
     const stop = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<'late'>((resolve) => {
@@ -337,7 +344,7 @@ export function createReader(run: Run, baseEnv: Record<string, string | undefine
       }, TIMEOUT_MS)
     })
     try {
-      const command = { file: ORCA_BIN, args, env, maxBuffer: MAX_BUFFER, signal: stop.signal }
+      const command = { file: join(found.app, COMMAND), args, env, maxBuffer: MAX_BUFFER, signal: stop.signal }
       const outcome = await Promise.race([
         run(command).catch((): RunOutcome => ({ kind: 'not-started' })),
         late

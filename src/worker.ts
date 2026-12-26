@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import type { PluginRequests } from 'orca'
 import type { OrcaWorkerApi, PanelCaller } from 'orca/worker'
-import { ORCA_APP, readBotFile, readPicture, readUpload, uploadCode } from './avatar.ts'
+import { readBotFile, readPicture, readUpload, uploadCode } from './avatar.ts'
 import {
   isPageFolder,
   listFolders,
@@ -22,6 +22,7 @@ import {
   adjust,
   applyAdjustments,
   applyBots,
+  applyNewBot,
   applyUnread,
   applyWorktrees,
   buildSnapshot,
@@ -60,7 +61,9 @@ import { timelineFolder, type Append } from './timeline/store.ts'
 import { parseDay } from './timeline/lines.ts'
 import { parseOptions, Timeline, type Known, type Place as WorkPlace } from './timeline/timeline.ts'
 import { PLUGIN_LABEL, PLUGIN_NAME } from './self.ts'
-import { wordsIn, type Spoken } from './ui/words.ts'
+import { causeOf } from './ui/cause.ts'
+import { setAtLeast, wordsIn, type Spoken } from './ui/words.ts'
+import { findOrca, placesFor, type Where } from './where.ts'
 import type { BotRow, Change, ProjectView, ReadResult, SessionView, Snapshot, Undo, WorkspaceRow } from './types.ts'
 
 const OPEN_MS = 10_000
@@ -206,8 +209,8 @@ export interface Deps {
   now: () => number
   /** Milliseconds that only go forward, whatever happens to the clock. */
   elapsed: () => number
-  /** The Orca app, for its avatar pictures. */
-  app: string
+  /** The Orca app, for its command and its avatar pictures. Asked each time: it may be moved. */
+  where: () => Promise<Where>
   /** Off in tests, which call `tick` themselves. */
   timer: boolean
   /** Where the timeline's files are. `null`: no timeline. */
@@ -243,12 +246,18 @@ export class Backend {
   private round = 0
   private reading: Promise<boolean> | null = null
   private lastRead = -Infinity
+  /** The last read of the workspaces went well. */
+  private isAnswered = false
+  /** It listed all there are, and there is none. */
+  private isEmpty = false
   private readEnded = -Infinity
   private eventWaits = false
   private nextRead = 0
   private slowRound = 0
   private slowReading: Promise<void> | null = null
   private lastSlow = -Infinity
+  /** The bots' homes there were when the bots were last listed. `null`: nobody knew then. */
+  private listedHomes: ReadonlySet<string> | null = null
   private bots: { result: ReadResult<BotRow[]>; needsYou: Record<string, ReadResult<number>> } | null = null
 
   private rawWorktrees = ''
@@ -268,6 +277,8 @@ export class Backend {
    * (`<key>::`) or its home. Only so that the timeline does not take one for another project's.
    */
   private readonly secretHere = new Map<string, string>()
+  /** By private project of the last read: the bots that have a session or a workspace in it. Only for the timeline. */
+  private near = new Map<string, Set<string>>()
   private readonly timeline: Timeline | null
   private readonly pictures = new Map<string, { svg: string }>()
 
@@ -283,7 +294,7 @@ export class Backend {
       // Not what comes after the time limit: nobody would take it away again.
       if (outcome.kind === 'ok' && command.args[0] === 'worktree' && !command.signal.aborted) this.rawWorktrees = outcome.stdout
       return outcome
-    }, deps.env)
+    }, deps.env, deps.where)
     this.timeline = deps.timeline
       ? new Timeline({
           ...deps.timeline, orca: userDataOf(deps.env), now: deps.now, elapsed: deps.elapsed, log: (code) => orca.log(code), sqlite: loadSqlite
@@ -390,7 +401,10 @@ export class Backend {
       await first
       this.show = null
       // Orca shows a returned text to the owner, so only a failure returns one.
-      return (await this.showPage(() => press !== this.presses)) ? undefined : this.words().pageFailed(this.label())
+      if (await this.showPage(() => press !== this.presses)) return undefined
+      const { cannot, colon, pageFailed } = this.words()
+      const found = await this.deps.where()
+      return 'missing' in found ? `${this.label()}${colon}${cannot[found.missing].short}` : pageFailed(this.label())
     })
     orca.events.on('agent.status.changed', () => this.onStatusEvent())
     return first.then(() => undefined)
@@ -537,8 +551,14 @@ export class Backend {
   private async updateStatusBar(): Promise<void> {
     const words = this.words()
     const label = this.label()
-    const text = words.statusBar(label, unseenOf(this.state.starts))
-    const tooltip = words.statusBarTip(PLUGIN_NAME, label)
+    const { status, failure, atLeast, blocked } = this.snapshot()
+    const isOk = status === 'ok'
+    // Pages set this for themselves; here nobody else counts.
+    setAtLeast(atLeast)
+    // While Orca cannot be read nobody knows how many still need the owner.
+    const text = words.statusBar(label, isOk ? blocked.length : 0, unseenOf(this.state.starts))
+    setAtLeast(false)
+    const tooltip = words.statusBarTip(PLUGIN_NAME, label, isOk || status === 'loading' ? undefined : words.cannot[causeOf(failure)].short)
     // Both: a name of its own reads the same in every language.
     if (text + tooltip === this.statusShown) return
     this.statusShown = text + tooltip
@@ -583,9 +603,14 @@ export class Backend {
     if (now < this.lastRead) this.nextRead = now
     if (now < this.lastSlow) this.lastSlow = -Infinity
     if (now >= this.nextRead && !this.reading) void this.read()
-    const slowDue = now - this.lastSlow >= SLOW_MS && (this.pages.size > 0 || !this.state.bots || !this.homesRead)
-    if (this.loaded && slowDue && !this.slowReading) void this.readSlow()
+    this.askSlow(now)
     this.timeline?.tick(() => (this.isPlaced() ? this.known() : null))
+  }
+
+  /** With everything closed only what is not known yet is asked for, and only when Orca answers at all. */
+  private askSlow(now: number): void {
+    const isMissing = this.isAnswered && (!this.state.bots || !this.homesRead)
+    if (this.loaded && !this.stopped && !this.slowReading && now - this.lastSlow >= SLOW_MS && (this.pages.size > 0 || isMissing)) void this.readSlow()
   }
 
   /** Resolves to whether Orca answered. A read under way is joined, never doubled. */
@@ -598,6 +623,7 @@ export class Backend {
       .finally(() => {
         this.reading = null
         this.readEnded = this.deps.now()
+        this.askSlow(this.readEnded)
         if (this.eventWaits) this.bringForward()
       })
     return this.reading
@@ -621,10 +647,12 @@ export class Backend {
     if (this.stopped) return false
     const before = this.state.starts
     this.state = applyWorktrees(this.state, result, { round, readAt, intervalMs })
+    this.isAnswered = result.status !== 'failed'
     if (result.status === 'failed') this.log(`read-failed ${result.reason} ${result.field ?? ''}`.trim())
     else {
       this.lastLog = ''
       this.keepPlaces(result.data, parsePlaces(raw))
+      this.isEmpty = result.status === 'complete' && this.places.byKey.size === 0
       this.timeline?.watch([...result.data.flatMap((row) => row.sessions.map((session) => ({
         session: session.key, workspace: this.reader.workspaceIdOf(row.key) ?? '', working: session.mainState === 'working'
       })))], readAt, intervalMs)
@@ -646,10 +674,16 @@ export class Backend {
   private keepPlaces(rows: readonly WorkspaceRow[], places: Places): void {
     this.spots.clear()
     this.here.clear()
+    this.near.clear()
     const locked = this.lockedNames()
+    const owners = this.state.adjustments?.owners ?? {}
     for (const row of rows) {
       if (!row.key) continue
       const isPrivate = locked.has(row.projectKey)
+      if (isPrivate) {
+        const chosen = row.sessions.map(({ key }) => (Object.hasOwn(owners, key) ? owners[key]!.value : null))
+        for (const bot of [row.ownerBotId, ...chosen]) if (bot !== null) this.near.set(row.projectKey, (this.near.get(row.projectKey) ?? new Set()).add(bot))
+      }
       if (isPrivate) places.byKey.get(row.key)?.addresses.clear()
       this.spots.set(row.key, {
         projectKey: row.projectKey,
@@ -670,6 +704,12 @@ export class Backend {
     // Bots' homes are not among the rows. Which of them are private is asked later.
     for (const place of places.byKey.values()) if (place.botHome) for (const key of place.addresses.keys()) this.secretHere.set(hashOf(key), place.id)
     this.places = places
+    // Orca shows the home of a new bot at once: then the list is asked for now, not in a minute.
+    const homes = rows.flatMap(({ home }) => (home ? [home.key] : []))
+    this.listedHomes ??= new Set(homes)
+    const hasNewBot = homes.some((key) => !this.listedHomes!.has(key))
+    if (hasNewBot) this.lastSlow = -Infinity
+    this.state = applyNewBot(this.state, hasNewBot)
     this.state = applyUnread(this.state, this.unreadBots())
   }
   private unreadBots(): Record<string, boolean> {
@@ -725,6 +765,7 @@ export class Backend {
       return { project, bot: key === undefined ? undefined : this.spots.get(key)?.ownerBotId }
     }
     return {
+      isSure: this.isPlaced(),
       placeOf,
       workspaceOf: (session) => this.here.get(session)?.workspace ?? this.secretHere.get(hashOf(session)) ?? null,
       secretSessions: [...this.secretHere].flatMap(([hash, workspace]) => {
@@ -739,6 +780,7 @@ export class Backend {
       projects,
       locked,
       lockedBots,
+      near: this.near,
       discreet: new Set(this.snapshot().projects.flatMap((project) => (project.private ? project.responsible : []))),
       sessions: this.here,
       chosen: (session) => {
@@ -760,7 +802,10 @@ export class Backend {
   private async readSlowOnce(): Promise<void> {
     this.lastSlow = this.deps.now()
     const before = this.state.bots
+    const homes = this.isAnswered ? new Set([...this.places.byKey].flatMap(([key, place]) => (place.botHome ? [key] : []))) : null
     const result = await this.reader.bots()
+    this.listedHomes = homes
+    this.state = applyNewBot(this.state, false)
     // The first picture does not wait for the counts: they read "?" for a moment.
     if (!before && result.status !== 'failed') this.applyBots(result, {})
     const listed = result.status === 'failed' ? (before ?? []) : result.data
@@ -791,7 +836,7 @@ export class Backend {
       const file = await readBotFile(folder.path)
       if (file && isId(file.id)) homes.set(file.id, { workspaceId: folder.id, path: folder.path, avatar: file.avatar })
     }
-    this.homesRead = this.places.byKey.size > 0
+    this.homesRead = this.places.byKey.size > 0 || this.isEmpty
     const changed =
       homes.size !== this.homes.size || [...homes].some(([id, home]) => home.avatar !== this.homes.get(id)?.avatar)
     this.homes = homes
@@ -885,7 +930,8 @@ export class Backend {
     if (upload) return { upload }
     const kept = this.pictures.get(code ?? '')
     if (kept) return kept
-    const picture = await readPicture(code, this.deps.app)
+    const found = await this.deps.where()
+    const picture = await readPicture(code, 'app' in found ? found.app : null)
     if ('svg' in picture) this.pictures.set(code ?? '', picture)
     return picture
   }
@@ -1008,13 +1054,13 @@ export class Backend {
   }
 
   private async showPage(isOld: () => boolean): Promise<boolean> {
-    const { run, env } = this.deps
+    const { run, env, where } = this.deps
     const { host, storage } = this.orca
     try {
       // Orca makes the plugin's folder with the first write, and the newest one is taken as ours.
       // Never over storage that could not be read.
       if (this.loaded) await this.inTurn(() => storage.set('settings', plain(this.settings))).catch(() => undefined)
-      const { opened, hiddenProject } = await openPage({ host, run, env, isOld, hiddenProject: this.hiddenProject })
+      const { opened, hiddenProject } = await openPage({ host, run, where, env, isOld, hiddenProject: this.hiddenProject })
       if (this.loaded && hiddenProject !== this.hiddenProject) {
         this.hiddenProject = hiddenProject
         await this.inTurn(() => storage.set('pageFolder', { hiddenProject })).catch(() => this.log('storage-not-written'))
@@ -1128,6 +1174,8 @@ export class Backend {
         for (const key of opened) locked.delete(key)
         for (const { key, name } of next.privateProjects) locked.set(key, name)
         this.secretHere.clear()
+        // The last reading had these as open ones. The next one knows better.
+        this.near = new Map()
         const known = this.known(locked)
         const isNew = next.privateProjects.some(({ key }) => !before.privateProjects.some((entry) => entry.key === key))
         if (isNew) await this.keepIgnored(this.timeline?.openItems(known, this.ignored.keys()) ?? new Set()).catch(() => undefined)
@@ -1191,9 +1239,10 @@ export async function begin(orca: OrcaWorkerApi, deps: Deps): Promise<Backend> {
 }
 
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
-  const folder = timelineFolder(process.env)
+  const { env, platform, execPath } = process
+  const folder = platform === 'darwin' ? timelineFolder(env) : null
   await begin(orca, {
-    run, env: process.env, now: Date.now, elapsed: () => performance.now(), app: ORCA_APP, timer: true, timeline: folder === null ? null : { folder }
+    run, env, now: Date.now, elapsed: () => performance.now(), where: () => findOrca(platform, execPath, placesFor(env.HOME)), timer: true, timeline: folder === null ? null : { folder }
   })
 }
 

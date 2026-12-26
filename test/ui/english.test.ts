@@ -4,6 +4,7 @@ import { assert, test } from 'orca/testing'
 import type { Layout, Side, Theme } from '../../src/protocol.ts'
 import { words } from '../../src/ui/words.ts'
 import { expectedOf, inParallel, Kit, type Look, MAP_SIDES } from './kit.ts'
+import { drawn } from './only.ts'
 import { probe } from './probe.ts'
 
 const THEMES = Object.keys(words.themes) as Theme[]
@@ -66,14 +67,14 @@ const at = (fixture: Look['fixture'], widths: number[], more: Partial<Look> = {}
     ...LAYOUTS.map((layout, i) => ({ fixture, view: 'all' as const, settings: { layout, theme: THEMES[(i + n) % 6]! }, size: [width, 900] as [number, number], ...more }))
   ])
 
-test('the page from 300 to 600 px', () => good(at('busy', [300, 340, 390, 480, 560, 600])))
-test('the page from 680 to 1060 px', () => good(at('busy', [680, 760, 860, 900, 940, 1000, 1060])))
-test('the page from 1200 to 1600 px', () => good(at('busy', [1200, 1440, 1600])))
-test('a bot that is only responsible for a project, on a narrow page', () => good([...at('duty', [300, 340, 390, 430]), ...at('dutyMixed', [300, 340, 390, 430])]))
-test('long names at every kind of width', () => good(at('long', [300, 390, 600, 760, 940, 1060, 1440])))
-test('Chinese names, just started ones, rows left out', () =>
+drawn('the page from 300 to 600 px', () => good(at('busy', [300, 340, 390, 480, 560, 600])))
+drawn('the page from 680 to 1060 px', () => good(at('busy', [680, 760, 860, 900, 940, 1000, 1060])))
+drawn('the page from 1200 to 1600 px', () => good(at('busy', [1200, 1440, 1600])))
+drawn('a bot that is only responsible for a project, on a narrow page', () => good([...at('duty', [300, 340, 390, 430]), ...at('dutyMixed', [300, 340, 390, 430])]))
+drawn('long names at every kind of width', () => good(at('long', [300, 390, 600, 760, 940, 1060, 1440])))
+drawn('Chinese names, just started ones, rows left out', () =>
   good([...at('busy', [390, 1060], { englishNames: false }), ...at('started', [680, 940, 1060]), ...at('partial', [390, 940, 1440])]))
-test('every sidebar in every theme, light and dark', () =>
+drawn('every sidebar in every theme, light and dark', () =>
   good(
     SIDES.flatMap((side) =>
       THEMES.flatMap((theme) =>
@@ -99,7 +100,7 @@ const leaves = (names: string, box: string) => {
   }
   return Math.round(most)
 }
-test('in both languages: a long project name stays on its plate, a bot’s name off its numbers', async () => {
+drawn('in both languages: a long project name stays on its plate, a bot’s name off its numbers', async () => {
   if (!kit) return
   for (const locale of ['zh-CN', 'en']) {
     for (const width of [600, 680, 760, 1060]) {
@@ -118,7 +119,7 @@ test('in both languages: a long project name stays on its plate, a bot’s name 
     }
   }
 })
-test('at 300 px a session still has a name to read, and no word is broken', async () => {
+drawn('at 300 px a session still has a name to read, and no word is broken', async () => {
   if (!kit) return
   for (const theme of THEMES) {
     const { page } = await kit.open({ fixture: 'busy', view: 'one', englishNames: true, locale: 'en', settings: { theme }, size: [300, 900] })

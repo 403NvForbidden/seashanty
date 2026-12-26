@@ -6,7 +6,6 @@ import { createHash } from 'node:crypto'
 import { constants, open, readdir, realpath } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 
-export const ORCA_APP = '/Applications/Orca.app'
 const PICTURES = 'Contents/Resources/app.asar.unpacked/out/renderer/assets'
 const MAX_JSON = 64 * 1024
 const MAX_SVG = 64 * 1024
@@ -118,11 +117,13 @@ export async function readBotFile(home: string): Promise<BotFile | null> {
 
 export async function readPicture(
   code: string | null,
-  app = ORCA_APP
+  /** The Orca app. `null`: it was not found. */
+  app: string | null
 ): Promise<{ svg: string } | { missing: AvatarProblem }> {
   try {
     const id = /^mascot:([A-Z][0-9]{1,2})$/.exec(code ?? '')?.[1]
     if (!id) throw new Refused('unknown-code')
+    if (app === null) throw new Refused('no-picture')
     const folder = join(app, PICTURES)
     const named = new RegExp(`^${id}-[\\w-]+\\.svg$`)
     const files = (await readdir(folder).catch((): string[] => [])).filter((file) => named.test(file))

@@ -53,7 +53,7 @@ button.mt-bot:hover b{text-decoration:underline;text-decoration-thickness:1px;te
 .mt-more{display:inline-flex;align-items:center;gap:4px;height:24px;font-size:12px;line-height:24px;color:var(--muted);white-space:nowrap}
 .mt-more:hover{color:var(--ink);text-decoration:underline;text-underline-offset:4px}.mt-more svg{flex:none}
 .mt-ses{--s:var(--muted);display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:0 8px 0 3px;border:1px solid var(--s);border-radius:7px;background:color-mix(in srgb,var(--s) 10%,var(--panel));color:var(--ink);font-size:12px;line-height:18px;font-weight:600;white-space:nowrap;max-width:100%}
-.mt-ses:is([data-kind=run],[data-kind=fresh]){--s:var(--run)}.mt-ses[data-kind=stop]{--s:var(--mt-stop);border-width:2px;padding:0 7px 0 2px}.mt-ses[data-kind=watch]{--s:var(--watch)}
+.mt-ses:is([data-kind=run],[data-kind=fresh]){--s:var(--run)}.mt-ses[data-kind=stop]{--s:var(--mt-stop);border-width:2px;padding:0 7px 0 2px}.mt-ses[data-kind=watch]{--s:var(--watch)}.mt-ses[data-kind=fail]{--s:var(--ink)}
 .mt-ses:is([data-kind=done],[data-kind=unknown]){border-color:var(--hair);background:none;font-weight:400}
 .mt-ses .ic{flex:none;line-height:0}.mt-ses .t{overflow:hidden;text-overflow:ellipsis}.mt-ses em{flex:none;font-style:normal;font-weight:400}
 .mt-ses[data-kind=stop]{background:color-mix(in srgb,var(--mt-stop) 6%,var(--panel))}
@@ -85,7 +85,7 @@ button.mt-bot:hover b{text-decoration:underline;text-decoration-thickness:1px;te
 // English needs this width; on less, the picture scrolls sideways by itself. On a phone a long name is cut
 const LEAST={en:356},isTight=W=>words.lang==='en'&&W<440;
 const mix=(a,b,t)=>a+(b-a)*t,cap=(v,a,b)=>Math.max(a,Math.min(b,v)),n1=v=>Math.round(v*10)/10,add=(a,f)=>a.reduce((s,x)=>s+f(x),0),avg=a=>add(a,x=>x)/(a.length||1);
-const RANK=['stop','fresh','run','watch'];
+const RANK=['stop','fresh','fail','run','watch'];
 const hasStop=(h,a)=>a.some(s=>kindOf(s)==='stop'),hasFresh=(h,a)=>a.some(s=>kindOf(s)==='fresh');
 const LOCK='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linejoin="round"><rect x="2.800" y="7" width="10.400" height="7" rx="1.500"/><path d="M5 7V4.800a3 3 0 0 1 6 0V7"/></svg>';
 
@@ -155,7 +155,7 @@ function render(root,ctx){
   const pw=phone?W:Math.round(mix(326,400,u)),ir=Math.round(r*.74),lg=w=>`<svg width="28" height="14" aria-hidden="true"><path d="M0 7H28" stroke="var(--muted)" stroke-width="${w}"/></svg>`;
   const nst=Math.max(1,Math.min(M.none.length,Math.floor(((loose?.w||W)+20)/(phone?300:215))));
   const o=['<p class="mt-sum"></p>',
-    `<div class="mt-top"><div class="mt-chief" style="width:${pw}px;border-radius:${r+10}px"><div class="mt-bot row mt-f" data-b="">${av(ME,r)}<span class="tx"><b>${esc(RAW.owner.name)}</b>${need(RAW.owner.needs_you_total)}</span></div>${M.boss.map(b=>bot(b,'row rev',r)).join('')}</div>`
+    `<div class="mt-top"><div class="mt-chief" style="width:${pw}px;border-radius:${r+10}px"><div class="mt-bot row mt-f${RAW.owner.stopped?' stop':''}" data-b="">${av(ME,r)}<span class="tx"><b>${esc(RAW.owner.name)}</b>${RAW.owner.stopped?`<i style="color:var(--stop)">${words.stopped(RAW.owner.stopped)}</i>`:''}${need(RAW.owner.needs_you_total)}</span></div>${M.boss.map(b=>bot(b,'row rev',r)).join('')}</div>`
     +(M.mem.length?`<div class="mt-mem">${M.mem.map(s=>`<section class="mt-st" data-st="${esc(s.n)}">${solo(s,false,mix(56,80,u),mix(50,62,u))}</section>`).join('')}</div>`:'')
     +(M.idle.length?`<div class="mt-idle" role="group" aria-label="${words.idleBots}">${M.idle.map(b=>bot(b,'idle',ir,`width:${n1(phone?92:mix(92,120,u))}px`)).join('')}</div>`:'')+'</div>'];
   for(const k of cols)for(const c of k.c){for(const s of c.st){const sh=s.es.length>1;o.push(`<section class="mt-st${sh?' sh':''}" data-st="${esc(s.n)}" style="left:${n1(k.sx+(sh?0:c.side.R.includes(s.es[0].b)?0:inset))}px;width:${n1(cw-(sh?0:inset))}px">${sh?shared(s):solo(s,c.side.R.includes(s.es[0].b),phone?40:mix(48,96,u),mix(46,74,u))}</section>`)}

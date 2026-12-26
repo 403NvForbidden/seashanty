@@ -5,6 +5,7 @@ import type { Layout } from '../../src/protocol.ts'
 import { words, wordsIn } from '../../src/ui/words.ts'
 import type { Page } from './browser.ts'
 import { inParallel, Kit } from './kit.ts'
+import { drawn } from './only.ts'
 
 const kit = await Kit.start()
 const still = (page: Page) => page.run(() => new Promise<void>((done) => setTimeout(() => requestAnimationFrame(() => done()), 150)))
@@ -30,7 +31,7 @@ async function drawAgain(page: Page): Promise<void> {
   await still(page)
 }
 
-test('all bots, 700 to 1440 px: whatever is cut at the right is announced, and one that fits is not', async () => {
+drawn('all bots, 700 to 1440 px: whatever is cut at the right is announced, and one that fits is not', async () => {
   if (!kit) return
   const bad: string[] = []
   const jobs = (Object.keys(words.layouts) as Layout[]).flatMap((layout) => [700, 860, 1000, 1010, 1440].map((width) => ({ layout, width })))
@@ -44,7 +45,7 @@ test('all bots, 700 to 1440 px: whatever is cut at the right is announced, and o
   })
   assert.equal(bad.join('\n'), '')
 })
-test('it says how many wait there, goes there, stays there when the picture is drawn again, and then is gone', async () => {
+drawn('it says how many wait there, goes there, stays there when the picture is drawn again, and then is gone', async () => {
   if (!kit) return
   for (const locale of ['en', 'zh-CN'] as const) {
     const { page } = await kit.open({ fixture: 'busy', view: 'all', settings: { theme: 'sea' }, locale, size: [860, 760] })
@@ -67,7 +68,7 @@ test('it says how many wait there, goes there, stays there when the picture is d
     await page.close()
   }
 })
-test('the button takes no height from the drawing', async () => {
+drawn('the button takes no height from the drawing', async () => {
   if (!kit) return
   const { page } = await kit.open({ fixture: 'busy', view: 'all', settings: { theme: 'sea' }, locale: 'en', size: [860, 760] })
   await still(page)

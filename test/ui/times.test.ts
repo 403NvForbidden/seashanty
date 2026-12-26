@@ -7,6 +7,7 @@ import { boundsOf, moveDay } from '../../src/timeline/lines.ts'
 import { words, wordsIn } from '../../src/ui/words.ts'
 import { crowd, dayOf, key, NOW, reads, timeline, today, TODAY, turns, at, yesterday } from './days.ts'
 import { inParallel, Kit, type Look } from './kit.ts'
+import { drawn } from './only.ts'
 import { pages, type More } from './times-kit.ts'
 import { busy, fixtureOf, overviewOf, type Fixture } from './worlds.ts'
 import type { Page } from './browser.ts'
@@ -18,7 +19,7 @@ const THEMES = Object.keys(words.themes) as Theme[]
 const { on, textOf, titleOf, asked, settle, hours, minutes, with_, waitFor } = pages(kit)
 
 describe('what is on it', () => {
-  test('all bots: rows, sums, bursts, chats, the rest, idle ones, the private one', () =>
+  drawn('all bots: rows, sums, bursts, chats, the rest, idle ones, the private one', () =>
     on({}, async (page) => {
       const text = await textOf(page)
       const day = today()
@@ -26,14 +27,14 @@ describe('what is on it', () => {
       for (const said of ['shoreline', 'almanac', 'sunken-wreck', T.withYou, T.youSaid(4), T.restOf(3), T.idle(3), T.privateSay(3), T.nowAt('15:30'), T.len(day.all.bursts[0]!.work)]) assert.ok(text.includes(said), said)
       assert.ok(text.includes(words.state.run))
     }))
-  test('one bot: a named line for each session, the short ones together, one with work but without hours', () =>
+  drawn('one bot: a named line for each session, the short ones together, one with work but without hours', () =>
     on({ view: 'one' }, async (page) => {
       const text = await textOf(page)
       for (const said of ['潮汐表 改版', '旧接口 清理', '搬家的会话', T.tiny(2), T.noTimes(1), T.otherBots, T.goneBot]) assert.ok(text.includes(said), said)
       assert.ok(!text.includes('一下就好'))
       assert.equal(await titleOf(page), T.titleBot(T.day(new Date(NOW)), '纸鸢工坊', 3, T.len(today().bots.find(({ id }) => id === 'kite')!.work)))
     }))
-  test('one session: handed out, asked, handed in, failed, working; and the same one in another project', () =>
+  drawn('one session: handed out, asked, handed in, failed, working; and the same one in another project', () =>
     on({ view: 'one' }, async (page) => {
       await page.click(`.hit[data-tl="session:${key('p-shore', 0)} p-shore"]`)
       const text = await textOf(page)
@@ -47,7 +48,7 @@ describe('what is on it', () => {
       await page.click('[data-key="tl-twin"]')
       assert.ok((await textOf(page)).includes(T.alsoIn('shoreline')))
     }))
-  test('a session that was closed says when, unless something came after', () => {
+  drawn('a session that was closed says when, unless something came after', () => {
     const closed = new Map([[`first-${yesterday}`, at(yesterday, 9, 50)]])
     const only = turns(yesterday, key('p-shore', 0), 'kite', 'p-shore', '潮汐表 改版', [[[9, 5], 38]])
     const handed = { v: 1 as const, kind: 'dispatch' as const, id: `first-${yesterday}`, session: key('p-shore', 0), project: 'p-shore', bot: 'kite', start: at(yesterday, 9, 5), end: at(yesterday, 9, 43), ok: true, again: false }
@@ -70,14 +71,14 @@ describe('states', () => {
     ['read from Orca afterwards', () => with_(today({ keptSince: null })), [T.before]],
     ['nothing on this day', () => with_(dayOf(TODAY, { lines: [], near: reads(TODAY, [0, 0], [15, 30]) })), [T.none]]
   ]
-  test('each says what it is', () =>
+  drawn('each says what it is', () =>
     inParallel(says, ([name, more, wanted]) =>
       on({ more: more()! }, async (page) => {
         const text = await textOf(page)
         for (const said of wanted) assert.ok(text.includes(said), `${name}: ${said}`)
       })))
 
-  test('hours in which nobody looked are dotted on every line, named, and never read as no work', () =>
+  drawn('hours in which nobody looked are dotted on every line, named, and never read as no work', () =>
     on({ more: with_(today({ keptSince: at(TODAY, 0), near: [...reads(TODAY, [0, 0], [9, 0]), ...reads(TODAY, [13, 0], [15, 30])] })) }, async (page) => {
       const found = await page.run(() => ({
         lines: document.querySelectorAll('g.x').length, dotted: document.querySelectorAll('g.x path.lost').length,
@@ -95,11 +96,11 @@ describe('states', () => {
       })
       assert.ok(said.includes(T.notSeen) && !said.includes(T.atOnce(0)), said)
     }))
-  test('estimates are hollow, and that is explained once', () =>
+  drawn('estimates are hollow, and that is explained once', () =>
     on({}, async (page) => {
       assert.deepEqual(await page.run((say) => [document.querySelectorAll('path.hollow').length, document.body.innerText.split(say).length - 1], T.keyAbout), [1, 1])
     }))
-  test('the first day with data: the arrow stops there, and long ago only sums are left', () =>
+  drawn('the first day with data: the arrow stops there, and long ago only sums are left', () =>
     on({}, async (page) => {
       for (let i = 1; i <= 4; i++) {
         await page.click('[data-tl="day:-1"]')
@@ -114,7 +115,7 @@ describe('states', () => {
       await page.click('[data-tl="day:today"]')
       await waitFor(page, T.day(new Date(NOW)))
     }))
-  test('a bot that is gone has its own page, and leaves it as it came', () =>
+  drawn('a bot that is gone has its own page, and leaves it as it came', () =>
     on({}, async (page) => {
       await page.click('.hit[data-tl="bot:gone-bot"]')
       assert.ok((await titleOf(page)).includes(T.goneBot))
@@ -122,7 +123,7 @@ describe('states', () => {
       await page.press('Escape')
       assert.ok((await titleOf(page)).includes(T.len(today().all.work)))
     }))
-  test('a hidden project is left out, and the sums with it', () => {
+  drawn('a hidden project is left out, and the sums with it', () => {
     const world = { ...busy, changes: [{ kind: 'hidden' as const, key: 'p-almanac', on: true }] }
     return on({ more: timeline({}, world) }, async (page) => {
       const text = await page.run(() => document.body.innerText)
@@ -132,12 +133,12 @@ describe('states', () => {
       assert.ok(left.length && all.includes(T.titleAll('', 3, '').replace(/ $/, '').slice(0, 8)), all)
     })
   })
-  test('one bot, twenty bots', () =>
+  drawn('one bot, twenty bots', () =>
     inParallel([1, 20], (bots) =>
       on({ more: crowd(bots, bots * 25) }, async (page) => {
         assert.equal(await page.run(() => document.querySelectorAll('.hit').length), bots)
       })))
-  test('days with 23 and 25 hours have their true length, and hours by the clock', async () => {
+  drawn('days with 23 and 25 hours have their true length, and hours by the clock', async () => {
     const days = Array.from({ length: 365 }, (_, i) => moveDay('2026-01-01', i)).filter((day) => boundsOf(day)[1] - boundsOf(day)[0] !== 86_400_000)
     assert.deepEqual(days, ['2026-03-08', '2026-11-01'])
     await inParallel(days, async (day) => {
@@ -156,7 +157,7 @@ describe('states', () => {
       })
     })
   })
-  test('just after midnight the last six hours reach into the day before', () => {
+  drawn('just after midnight the last six hours reach into the day before', () => {
     const now = at(TODAY, 1, 0)
     const late = turns(yesterday, key('p-shore', 0), 'kite', 'p-shore', '潮汐表 改版', [[[22, 0], 30], [[23, 40], 20]])
     const early = turns(TODAY, key('p-shore', 0), 'kite', 'p-shore', '潮汐表 改版', [[[0, 0], 15]])
@@ -168,7 +169,7 @@ describe('states', () => {
       assert.equal(await hours(page), T.fromTo('19:00', '01:00'))
     })
   })
-  test('the worker does not answer: the picture stays with its time, then goes on', () =>
+  drawn('the worker does not answer: the picture stays with its time, then goes on', () =>
     on({}, async (page) => {
       const before = await titleOf(page)
       await page.run(() => {
@@ -181,7 +182,7 @@ describe('states', () => {
       assert.equal(await titleOf(page), before)
       assert.ok((await textOf(page)).includes('shoreline'))
     }))
-  test('it never answered: says so, and draws when it does', () =>
+  drawn('it never answered: says so, and draws when it does', () =>
     on({ more: { ...timeline(), days: {} } }, async (page) => {
       assert.ok((await textOf(page)).includes(T.failed))
       await page.run((days) => {
@@ -193,7 +194,7 @@ describe('states', () => {
 })
 
 describe('what is private', () => {
-  test('a lock, a name and a number: nothing else anywhere on the page', async () => {
+  drawn('a lock, a name and a number: nothing else anywhere on the page', async () => {
     const world = { ...busy, changes: [{ kind: 'duty' as const, key: 'p-vault', botId: 'quill', on: true }] }
     const lines = [...turns(TODAY, 'secret-1', 'moss', 'p-vault', 'MUST-NOT-SHOW', [[[9, 0], 40]]), ...turns(TODAY, 'secret-chat', 'quill', null, '', [[[10, 0], 25]])]
     // As if the page still had a day from before both were made private.
@@ -224,7 +225,7 @@ describe('what is private', () => {
       assert.ok(!own.html.includes('MUST-NOT-SHOW') && !(await textOf(page)).includes(':') && (await page.run(() => document.querySelectorAll('.hit,.scale,.old,.who').length)) === 0)
     })
   })
-  test('a project made private a moment ago: its day goes at once, before the next answer', () =>
+  drawn('a project made private a moment ago: its day goes at once, before the next answer', () =>
     on({}, async (page) => {
       await page.run(() => {
         fake.failing.timeline = 'unavailable'
@@ -236,7 +237,7 @@ describe('what is private', () => {
 })
 
 describe('what it asks for', () => {
-  test('nothing on the map, one day with each snapshot, nothing while hidden or for a zoom', () =>
+  drawn('nothing on the map, one day with each snapshot, nothing while hidden or for a zoom', () =>
     on({ more: { ...timeline(), settings: { ...timeline().settings!, view: 'timeline' } } }, async (page) => {
       const count = async () => (await asked(page)).length
       assert.equal(await count(), 1)
@@ -253,7 +254,7 @@ describe('what it asks for', () => {
       assert.equal(await count(), 2)
       assert.equal(await page.run(() => document.querySelector<HTMLElement>('#bar')!.hidden && document.querySelector<HTMLElement>('#news')!.hidden), true)
     }))
-  test('the switch is kept, a new installation has the map, and the layouts are only offered with it', async () => {
+  drawn('the switch is kept, a new installation has the map, and the layouts are only offered with it', async () => {
     if (!kit) return
     const { page } = await kit.open({ fixture: 'busy', view: 'all' })
     assert.equal(await page.run(() => document.body.dataset.look), 'map')
@@ -275,7 +276,7 @@ describe('zoom', () => {
     const width = await page.run(() => document.querySelector('.scale')!.getBoundingClientRect().width)
     return a + ((b - a) * x) / width
   }
-  test('the wheel keeps the time under the pointer, down to a quarter of an hour, and the scale stays where it is', () =>
+  drawn('the wheel keeps the time under the pointer, down to a quarter of an hour, and the scale stays where it is', () =>
     on({ more: with_(today()) }, async (page) => {
       await page.click('[data-tl="range:day"]')
       const place = () => page.run(() => document.querySelector('.scale')!.getBoundingClientRect().top)
@@ -298,14 +299,14 @@ describe('zoom', () => {
       await settle(page)
       assert.equal(await hours(page), T.fromTo('00:00', '00:00'))
     }))
-  test('only on the hours: elsewhere the wheel scrolls the page', () =>
+  drawn('only on the hours: elsewhere the wheel scrolls the page', () =>
     on({ size: [1280, 500] }, async (page) => {
       const before = await hours(page)
       await page.wheel('.hit', 200, { y: 200 })
       await page.until(() => document.scrollingElement!.scrollTop > 0)
       assert.equal(await hours(page), before)
     }))
-  test('shift moves it, a double click and Escape go back', () =>
+  drawn('shift moves it, a double click and Escape go back', () =>
     on({}, async (page) => {
       const start = await hours(page)
       await page.wheel('.scale', 200, { y: -200 })
@@ -322,7 +323,7 @@ describe('zoom', () => {
       await page.press('Escape')
       assert.equal(await hours(page), start)
     }))
-  test('by keyboard: + and - in the middle, arrows move, 0 goes back, and the hours keep the focus', () =>
+  drawn('by keyboard: + and - in the middle, arrows move, 0 goes back, and the hours keep the focus', () =>
     on({}, async (page) => {
       const start = await hours(page)
       await page.run(() => document.querySelector<HTMLElement>('.scale')!.focus())
@@ -341,7 +342,7 @@ describe('zoom', () => {
       await press('0')
       assert.equal(await hours(page), start)
     }))
-  test('fingers: one moves the hours, two zoom, and the page does not', () =>
+  drawn('fingers: one moves the hours, two zoom, and the page does not', () =>
     on({ size: [390, 800] }, async (page) => {
       const box = await page.run(() => {
         document.querySelector('.scale')!.scrollIntoView({ block: 'center' })
@@ -364,7 +365,7 @@ describe('zoom', () => {
       assert.ok(minutes(await hours(page))[0]! > a!)
       assert.ok(Math.abs((await width()) - zoomed) <= 1)
     }))
-  test('pictures are kept, not made anew, and rows stay while it goes on', () =>
+  drawn('pictures are kept, not made anew, and rows stay while it goes on', () =>
     on({}, async (page) => {
       const kept = await page.run(async () => {
         const before = Array.from(document.querySelectorAll('.tl-sheet>.pic'))
@@ -379,7 +380,7 @@ describe('zoom', () => {
       })
       assert.equal(kept, 0)
     }))
-  test('500 pieces: a drawing under 50 ms, a zoom step under 16 ms', () =>
+  drawn('500 pieces: a drawing under 50 ms, a zoom step under 16 ms', () =>
     on({ size: [1440, 900], more: crowd(20, 500) }, async (page) => {
       const { draw, zoom } = await page.run(async () => {
         const draw: number[] = []
@@ -412,7 +413,7 @@ describe('zoom', () => {
 })
 
 describe('the way through', () => {
-  test('burst, bot, session, and Escape one step at a time; the focus comes back', () =>
+  drawn('burst, bot, session, and Escape one step at a time; the focus comes back', () =>
     on({}, async (page) => {
       const all = await titleOf(page)
       await page.click('.card')
@@ -431,7 +432,7 @@ describe('the way through', () => {
       await page.press('Escape')
       assert.equal(await titleOf(page), all)
     }))
-  test('by keyboard to everything: every line, burst and name is a button or says what it is', () =>
+  drawn('by keyboard to everything: every line, burst and name is a button or says what it is', () =>
     on({ view: 'one' }, async (page) => {
       const silent = await page.run(() =>
         Array.from(document.querySelectorAll<HTMLElement>('.tl button,.tl .hit,.tl .scale')).filter((one) => !(one.getAttribute('aria-label') || one.innerText.trim())).map((one) => one.outerHTML.slice(0, 80))
@@ -447,7 +448,7 @@ describe('the way through', () => {
       assert.equal(await page.run(() => document.getElementById('tl-tip')!.hidden), true)
       await page.press('Enter')
     }))
-  test('a day that cannot be read leaves the picture and says so', () =>
+  drawn('a day that cannot be read leaves the picture and says so', () =>
     on({}, async (page) => {
       const before = await titleOf(page)
       await page.run(() => void (fake.failing.timeline = 'unavailable'))
@@ -458,7 +459,7 @@ describe('the way through', () => {
 })
 
 describe('what waits, and what was not seen', () => {
-  test('the list, ignoring one and bringing it back: only the plugin is told', () =>
+  drawn('the list, ignoring one and bringing it back: only the plugin is told', () =>
     on({}, async (page) => {
       // The one that still waits stands first, although another waited longer before it was settled.
       assert.ok((await textOf(page, '.old')).includes('批准发布'))
@@ -472,7 +473,7 @@ describe('what waits, and what was not seen', () => {
       await page.click('.list .gone button')
       await page.until(() => !document.querySelector('.list .gone'))
     }))
-  test('one that left and asks again later is there again', () => {
+  drawn('one that left and asks again later is there again', () => {
     const day = today()
     const [first] = day.waiting.items
     const again = { ...first!, spans: [[at(TODAY, 9), at(TODAY, 10)], [at(TODAY, 14), null]] as [number, number | null][], since: at(TODAY, 14), ignored: at(TODAY, 9) }
@@ -481,7 +482,7 @@ describe('what waits, and what was not seen', () => {
       assert.ok(text.includes(first!.title!) && text.includes('14:00') && !text.includes(T.ignoredSome(1)), text)
     })
   })
-  test('it was not kept: the item is there again, and that is said', () =>
+  drawn('it was not kept: the item is there again, and that is said', () =>
     on({}, async (page) => {
       await page.run(() => void (fake.failing.ignore = 'unavailable'))
       await page.click('[data-tl="waits"]')
@@ -489,7 +490,7 @@ describe('what waits, and what was not seen', () => {
       await page.until((say) => document.getElementById('ov-toast')!.innerText.includes(say), words.notSaved)
       assert.equal(await page.run(() => document.querySelectorAll('.list .gone').length), 0)
     }))
-  test('answers not seen: a number, a dot at the bot, and a press goes to that chat', () => {
+  drawn('answers not seen: a number, a dot at the bot, and a press goes to that chat', () => {
     const unread = (...ids: string[]) => {
       const fixture = timeline()
       for (const bot of fixture.snapshot!.bots) bot.unread = ids.includes(bot.id)
@@ -510,7 +511,7 @@ describe('what waits, and what was not seen', () => {
       })
     })
   })
-  test('in a place that only looks: nothing opens and nothing is kept', () =>
+  drawn('in a place that only looks: nothing opens and nothing is kept', () =>
     on({ lookOnly: true }, async (page) => {
       await page.click('[data-tl="waits"]')
       assert.equal(await page.run(() => document.querySelectorAll('[data-tl^="ignore"],[data-tl^="chat"],[data-key="tl-open"]').length), 0)
@@ -586,16 +587,17 @@ async function good(looks: (More & { session?: boolean })[]): Promise<void> {
 describe('the sidebar', () => {
   const KITE = { kind: 'bot' as const, bot: 'kite' }
   const side = (focus: Fixture['focus'] = KITE, more: Partial<Fixture> = {}): More => ({ view: 'side', size: [300, 760], settings: { side: 'timeline' }, more: { ...timeline(), ...more, focus } })
-  test('one bot, its hours from top to bottom, and no other name', () =>
+  drawn('one bot, its hours from top to bottom, and no other name', () =>
     on(side(), async (page) => {
       const text = await textOf(page)
       const kite = today().bots.find(({ id }) => id === 'kite')!
       for (const said of [T.sideIn(T.today), T.len(kite.work), T.sideWaits(1, T.len(140 * 60_000)), T.len(kite.bursts[0]!.work), 'shoreline', T.sideRest(3), T.rangesShort.busy]) assert.ok(text.includes(said), said)
       const html = await page.run(() => document.body.innerHTML.replace(/<script[^]*?<\/script>/g, ''))
       for (const { id, name } of busy.bots) if (id !== 'kite') assert.ok(!html.includes(name), name)
-      assert.deepEqual(await page.run(() => Array.from(document.querySelectorAll<HTMLElement>('.tl-end')).map((one) => one.dataset.k)), ['stop', 'run', 'watch'])
+      assert.deepEqual(await page.run(() => Array.from(document.querySelectorAll<HTMLElement>('.tl-end')).map((one) => one.dataset.k)), ['run', 'watch'])
+      assert.deepEqual(await page.run(() => Array.from(document.querySelectorAll('.tl-stops .sdx-n')).map((one) => one.textContent)), ['首页 加载慢 shoreline'])
     }))
-  test('chosen in the gear, as the fourth', () =>
+  drawn('chosen in the gear, as the fourth', () =>
     Promise.resolve().then(async () => {
       if (!kit) return
       const { page } = await kit.open({ fixture: 'busy', view: 'side', more: { ...timeline(), focus: KITE } })
@@ -606,7 +608,7 @@ describe('the sidebar', () => {
       await page.until(() => document.querySelectorAll('.tl-block').length > 0)
       await page.close()
     }))
-  test('days, hours and bursts by a press; the wheel on the hours; Escape goes back', () =>
+  drawn('days, hours and bursts by a press; the wheel on the hours; Escape goes back', () =>
     on(side(), async (page) => {
       const before = await textOf(page, '.tl-when')
       const start = await hours(page)
@@ -623,7 +625,7 @@ describe('the sidebar', () => {
       await page.click('[data-tl="range:h3"]')
       await page.until((say) => document.querySelector<HTMLElement>('.tl-when')?.innerText.includes(say), T.ranges.h3)
     }))
-  test('in a session: its bot, and where the owner is; in a private project a lock and nothing else', async () => {
+  drawn('in a session: its bot, and where the owner is; in a private project a lock and nothing else', async () => {
     await on(side({ kind: 'project', project: 'p-shore', bot: 'kite', session: key('p-shore', 0) }), async (page) => {
       assert.equal(await page.run(() => document.querySelector<HTMLElement>('.tl-end.me')?.dataset.sid), key('p-shore', 0))
     })
@@ -632,7 +634,7 @@ describe('the sidebar', () => {
     assert.deepEqual(await page.run(() => [document.getElementById('stage')!.innerText.trim(), document.querySelectorAll('.tl').length, fake.asked.filter(({ name }) => name === 'timeline').length]), ['', 0, 0])
     await page.close()
   })
-  test('in the chat of a bot that is only for private projects: that, a number, and no hours', () => {
+  drawn('in the chat of a bot that is only for private projects: that, a number, and no hours', () => {
     const world = { ...busy, changes: [{ kind: 'duty' as const, key: 'p-vault', botId: 'quill', on: true }] }
     const day = { ...today(), private: [{ of: 'bot' as const, key: 'quill', name: 'Quill & Ink', sessions: 2 }] }
     return on(side({ kind: 'bot', bot: 'quill' }, timeline({ [TODAY]: day }, world)), async (page) => {
@@ -640,7 +642,7 @@ describe('the sidebar', () => {
       assert.equal(await page.run(() => document.querySelectorAll('.hit,.scale,.tl-block,.tl-waits').length), 0)
     })
   })
-  test('it moves with the owner, and shows nothing of the bot before', () =>
+  drawn('it moves with the owner, and shows nothing of the bot before', () =>
     on(side(), async (page) => {
       await page.run(() => {
         fake.places = { other: { answer: { kind: 'bot', bot: 'owl' }, ms: 30 } }
@@ -649,17 +651,17 @@ describe('the sidebar', () => {
       await page.until((say) => document.querySelector<HTMLElement>('.tl-when')?.innerText.includes(say), T.len(59 * 60_000))
       assert.ok(!(await page.run(() => document.getElementById('stage')!.innerHTML)).includes('纸鸢'))
     }))
-  test('every theme, light and dark, 300 and 460 px, both languages, and a low panel', () =>
+  drawn('every theme, light and dark, 300 and 460 px, both languages, and a low panel', () =>
     good(THEMES.flatMap((theme, i) => [false, true].flatMap((dark) => [300, 460].map((width): More => ({ ...side(), dark, size: [width, dark ? 760 : 520], locale: (i + Number(dark)) % 2 ? 'en' : 'zh-CN', englishNames: true, settings: { side: 'timeline', theme } }))))))
 })
 
 describe('how it looks', () => {
   const views = [{}, { view: 'one' as const }, { view: 'one' as const, session: true }]
-  test('six themes, light and dark', () => good(THEMES.flatMap((theme) => [false, true].flatMap((dark) => views.map((view) => ({ ...view, dark, settings: { theme } }))))))
-  test('from 300 to 1920 px, in Chinese and English', () =>
+  drawn('six themes, light and dark', () => good(THEMES.flatMap((theme) => [false, true].flatMap((dark) => views.map((view) => ({ ...view, dark, settings: { theme } }))))))
+  drawn('from 300 to 1920 px, in Chinese and English', () =>
     good([300, 340, 390, 480, 640, 768, 899, 900, 1024, 1280, 1440, 1920].flatMap((width, i) => views.flatMap((view) => ['zh-CN', 'en'].map((locale) => ({ ...view, locale, englishNames: locale === 'en', size: [width, 860] as [number, number], settings: { theme: THEMES[i % 6]! } }))))))
-  test('one bot and twenty, narrow and wide', () => good([1, 20].flatMap((bots) => [390, 1280].flatMap((width) => [{}, { view: 'one' as const }].map((view) => ({ ...view, more: crowd(bots, bots * 25), size: [width, 860] as [number, number] }))))))
-  test('with motion on, only what runs moves', () =>
+  drawn('one bot and twenty, narrow and wide', () => good([1, 20].flatMap((bots) => [390, 1280].flatMap((width) => [{}, { view: 'one' as const }].map((view) => ({ ...view, more: crowd(bots, bots * 25), size: [width, 860] as [number, number] }))))))
+  drawn('with motion on, only what runs moves', () =>
     on({ settings: { motion: 'on' } }, async (page) => {
       assert.equal(await page.run(() => document.body.dataset.live), '1')
       await page.click('[data-tl="day:-1"]')

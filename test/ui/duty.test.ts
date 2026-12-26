@@ -6,6 +6,7 @@ import type { Change } from '../../src/types.ts'
 import { words, wordsIn } from '../../src/ui/words.ts'
 import type { Page } from './browser.ts'
 import { inParallel, Kit, type Look, MAP_SIDES } from './kit.ts'
+import { drawn } from './only.ts'
 import { busy, fixtureOf, overviewOf } from './worlds.ts'
 
 const THEMES = Object.keys(words.themes) as Theme[]
@@ -41,9 +42,9 @@ const side = (id: Side, theme: Theme, bot: string, more: Partial<Look> = {}): Na
 })
 
 describe('every look, with 0 sessions', () => {
-  test('each theme from 300 to 1600 px', () =>
+  drawn('each theme from 300 to 1600 px', () =>
     good(THEMES.flatMap((theme) => PAGES.flatMap((fixture) => [300, 390, 680, 1060, 1600].map((width) => one(theme, fixture, { size: [width, 760] }))))))
-  test('dark, with motion on: it comes in, and then nothing moves', () =>
+  drawn('dark, with motion on: it comes in, and then nothing moves', () =>
     good(
       [
         ...THEMES.flatMap((theme) => PAGES.map((fixture) => one(theme, fixture, { dark: true, settings: { motion: 'on' } }))),
@@ -51,8 +52,8 @@ describe('every look, with 0 sessions', () => {
       ],
       1700
     ))
-  test('beside projects with sessions', () => good(THEMES.flatMap((theme) => [390, 680, 1060].map((width) => one(theme, 'dutyMixed', { size: [width, 760] })))))
-  test('each layout in each theme, wide and narrow', () =>
+  drawn('beside projects with sessions', () => good(THEMES.flatMap((theme) => [390, 680, 1060].map((width) => one(theme, 'dutyMixed', { size: [width, 760] })))))
+  drawn('each layout in each theme, wide and narrow', () =>
     good(
       THEMES.flatMap((theme) =>
         LAYOUTS.flatMap((layout) =>
@@ -63,7 +64,7 @@ describe('every look, with 0 sessions', () => {
         )
       )
     ))
-  test('each sidebar in each theme, at 300 and 460 px', () =>
+  drawn('each sidebar in each theme, at 300 and 460 px', () =>
     good(THEMES.flatMap((theme) => SIDES.flatMap((id) => ['ember', 'quill', 'kite'].flatMap((bot) => [300, 460].map((width) => side(id, theme, bot, { size: [width, 800] })))))))
 })
 
@@ -83,7 +84,7 @@ const read = (page: Page) =>
   })
 
 describe('what it says', () => {
-  test('one bot: one thin line, the name, the sentence, no 做完 0 个', async () => {
+  drawn('one bot: one thin line, the name, the sentence, no 做完 0 个', async () => {
     if (!kit) return
     await inParallel(THEMES, async (theme) => {
       const { page } = await kit.open(one(theme, 'duty').look)
@@ -96,7 +97,7 @@ describe('what it says', () => {
       await page.close()
     })
   })
-  test('private: the lock, the name and the total', async () => {
+  drawn('private: the lock, the name and the total', async () => {
     if (!kit) return
     await inParallel(THEMES, async (theme) => {
       const { page } = await kit.open(one(theme, 'dutyPrivate').look)
@@ -112,7 +113,7 @@ describe('what it says', () => {
       await page.close()
     })
   })
-  test('the sidebar: the bot, the line and the project; the rest is in the hint', async () => {
+  drawn('the sidebar: the bot, the line and the project; the rest is in the hint', async () => {
     if (!kit) return
     await inParallel(SIDES.flatMap((id) => [[id, 'ember', 'orchard-cms', '还没有它的会话，项目共 2 个'], [id, 'quill', 'vault', '3 个会话']] as const), async ([id, bot, project, hint]) => {
       const { page } = await kit.open(side(id, 'console', bot).look)
@@ -123,7 +124,7 @@ describe('what it says', () => {
       await page.close()
     })
   })
-  test('all bots: a line for each, the bot counts, and nobody is said to have 0 sessions', async () => {
+  drawn('all bots: a line for each, the bot counts, and nobody is said to have 0 sessions', async () => {
     if (!kit) return
     await inParallel(LAYOUTS, async (layout) => {
       const { page } = await kit.open({ fixture: 'duty', view: 'all', settings: { layout } })
@@ -134,7 +135,7 @@ describe('what it says', () => {
       await page.close()
     })
   })
-  test('a responsible bot that has sessions there looks as before, pixel for pixel', async () => {
+  drawn('a responsible bot that has sessions there looks as before, pixel for pixel', async () => {
     if (!kit) return
     const looks: Look[] = [
       ...THEMES.map((theme) => ({ fixture: 'busy' as const, view: 'one' as const, settings: { theme } })),
@@ -162,7 +163,7 @@ describe('choosing', () => {
   const items = (page: Page) =>
     page.run(() => Array.from(document.querySelectorAll('#ov-menu [role=menuitemcheckbox]')).map((each) => `${each.getAttribute('aria-checked')} ${(each as HTMLElement).innerText}`))
   function pressing(name: string, look: Partial<Look>, work: (page: Page) => Promise<void>): void {
-    test(name, async () => {
+    drawn(name, async () => {
       if (!kit) return
       const { page } = await kit.open({ fixture: 'busy', view: 'one', ...look })
       await work(page)
@@ -210,7 +211,7 @@ describe('choosing', () => {
     await page.until(() => fake.asked.some((each) => each.name === 'adjust'))
     assert.deepEqual(await asked(page), [{ op: 'duty', key: 'p-shore', bot: 'moss' }])
   })
-  test('a project that is gone from Orca: the menu lists it, with its lock, and it can be taken away', async () => {
+  drawn('a project that is gone from Orca: the menu lists it, with its lock, and it can be taken away', async () => {
     if (!kit) return
     const gone = (key: string): Change => ({ kind: 'duty', key, botId: 'moss', on: true })
     const world = { ...busy, changes: [gone('p-lost'), gone('p-shut'), { ...gone('p-other'), botId: 'kite' } as Change] }

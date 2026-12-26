@@ -48,7 +48,7 @@ const byMost = <T>(entries: Iterable<[T, Span[]]>): T[] =>
     .map(({ key }) => key)
 
 /** `given`: work handed out by whoever this is about. `now`: a pause may still be going on. */
-export function scopeOf(mine: readonly Worked[], given: readonly { out: number; back: number | null }[], now: number | null): TimelineScope {
+export function scopeOf(mine: readonly Worked[], given: readonly { out: number; back: number | null; ok: boolean }[], now: number | null): TimelineScope {
   const inProjects = mine.filter((session) => session.project !== null)
   const work = spansOf(inProjects)
   const chat = spansOf(mine.filter((session) => session.project === null))
@@ -70,7 +70,8 @@ export function scopeOf(mine: readonly Worked[], given: readonly { out: number; 
       work: lengthOf(clip(base, a, b)),
       sessions: byMost(bySession), projects: byMost(byProject), bots: byMost(byBot),
       out: given.filter((job) => during(job.out)).length,
-      back: given.filter((job) => during(job.back)).length
+      back: given.filter((job) => job.ok && during(job.back)).length,
+      failed: given.filter((job) => !job.ok && during(job.back)).length
     }
   })
   const every = merge([...work, ...chat])

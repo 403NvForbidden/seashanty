@@ -5,7 +5,7 @@ import { findBrowser, launch, type Browser, type Page } from './browser.ts'
 import type { Fake } from './fake-host.ts'
 import { spokenIn, wordsIn } from '../../src/ui/words.ts'
 import { probe, type Expected } from './probe.ts'
-import { canServe, serve, type Site } from './site.ts'
+import { canServe, OLD_NODE, serve, type Site } from './site.ts'
 import { fixtures, withEnglishNames, type Fixture, type FixtureName } from './worlds.ts'
 
 declare global {
@@ -16,6 +16,10 @@ declare global {
 
 /** The ways to draw the map in the sidebar. The timeline, which is the fourth choice there, has tests of its own. */
 export const MAP_SIDES = (Object.keys(wordsIn('zh').sides) as Settings['side'][]).filter((side) => side !== 'timeline')
+
+const browserPath = findBrowser()
+/** Why nothing can be drawn here. This file does without `orca/testing`: the pictures of the README need it too. */
+export const missing = !canServe ? OLD_NODE : browserPath ? null : 'no Chromium here, set PLUGIN_TEST_BROWSER to one'
 
 export type Where = 'one' | 'all' | 'side'
 export interface Look {
@@ -47,13 +51,12 @@ export class Kit {
 
   /** `null` on a computer without a browser: then nothing is drawn, and the test file says so once. */
   static async start(): Promise<Kit | null> {
-    const path = findBrowser()
-    if (!path || !canServe) {
-      console.log(`The drawings were NOT checked: ${path ? 'this needs Node 22.13 or newer' : 'no Chromium here, set PLUGIN_TEST_BROWSER to one'}.`)
+    if (missing !== null || !browserPath) {
+      console.log(`The drawings were NOT checked: ${missing}.`)
       return null
     }
     const made: Record<string, () => Fixture> = {}
-    return new Kit(launch(path), await serve(made), made)
+    return new Kit(launch(browserPath), await serve(made), made)
   }
 
   close(): void {

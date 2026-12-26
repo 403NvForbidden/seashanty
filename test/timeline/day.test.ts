@@ -45,12 +45,38 @@ describe('days', () => {
 
 describe('lines', () => {
   test('a line that is cut off, of another version or not ours is no line', () => {
-    const good = JSON.stringify(turn('s1', at(9), at(10)))
-    assert.deepEqual(parseLine(good), turn('s1', at(9), at(10)))
+    const own = turn('session-1', at(9), at(10), { bot: 'bot-0001', project: 'project-1' })
+    const good = JSON.stringify(own)
+    assert.deepEqual(parseLine(good), own)
     for (const bad of [good.slice(0, -5), good.replace('"v":1', '"v":2'), '', 'null', '[]', '{"v":1,"kind":"other"}', good.replace('"turn"', '"toString"')]) assert.equal(parseLine(bad), null)
     // Seconds, or an end before the start, are no times.
-    assert.equal(parseLine(JSON.stringify(turn('s1', 1_798_000_000, 1_798_000_100))), null)
-    assert.equal(parseLine(JSON.stringify(turn('s1', at(10), at(9)))), null)
+    assert.equal(parseLine(JSON.stringify({ ...own, start: 1_798_000_000, end: 1_798_000_100 })), null)
+    assert.equal(parseLine(JSON.stringify({ ...own, start: at(10), end: at(9) })), null)
+  })
+  test('ids are what Orca gives, in every line: one with a quote, a tag or a path in it is not ours', () => {
+    const [session, bot, project] = ['orca_session_id:3abcf2b1-3de5-47a4-a217-306a63e7918f', '4f2a1c9e-0d7b-4e53-9a61-5b8c2d7e9f01', '9b0e6a52-7c1d-4f38-8e24-1a5d3c7b9f60']
+    const time = { start: at(9), end: at(10) }
+    const turned = (more: Partial<TurnLine>): Line => turn(session, time.start, time.end, { name: 'a name', ...more })
+    // As the first version wrote them.
+    const lines: Line[] = [
+      turned({ bot, project }), turned({ bot: null, project: null }),
+      { v: 1, kind: 'dispatch', id: 'ctx_2207ec4a4679', session, project: null, home: bot, bot, ...time, ok: true, again: false },
+      { v: 1, kind: 'dispatch', id: 'ctx_2207ec4a4679', session: null, project, bot: null, ...time, ok: true, again: false },
+      { v: 1, kind: 'wait', item: 1, bot, from: [project, bot], ...time },
+      { v: 1, kind: 'name', session, project, name: 'a name' },
+      { v: 1, kind: 'private', project, sessions: 1 }, { v: 1, kind: 'private', bot, sessions: 1 },
+      { v: 1, kind: 'sum', bot, project, work: 1, sessions: 1 }, { v: 1, kind: 'sum', bot: null, project: null, work: 0, sessions: 0 }
+    ]
+    for (const line of lines) assert.deepEqual(parseLine(JSON.stringify(line)), line)
+    for (const bad of ['x" autofocus onfocus="alert(1)', 'bot"><img src=x onerror=alert(1)>', '../../etc/passwd']) {
+      for (const line of lines) {
+        for (const [field, value] of Object.entries(line)) {
+          if (!['session', 'project', 'bot', 'home', 'from'].includes(field) || value === null) continue
+          const changed = JSON.stringify({ ...line, [field]: field === 'from' ? [project, bad] : bad })
+          assert.equal(parseLine(changed), null, `${line.kind} ${field}`)
+        }
+      }
+    }
   })
 })
 
@@ -118,8 +144,8 @@ describe('one day', () => {
       job('d4', at(-3), at(-2)), job('d5', at(30), at(31))
     ])
     assert.deepEqual(made.all.bursts, [
-      { a: at(9), b: at(10), work: 46 * M, sessions: ['s2', 's1'], projects: ['p2', 'p1'], bots: ['bot-2', 'bot-1'], out: 1, back: 2 },
-      { a: at(10, 16), b: at(10, 18), work: 2 * M, sessions: ['s3'], projects: ['p1'], bots: ['bot-1'], out: 0, back: 0 }
+      { a: at(9), b: at(10), work: 46 * M, sessions: ['s2', 's1'], projects: ['p2', 'p1'], bots: ['bot-2', 'bot-1'], out: 1, back: 2, failed: 0 },
+      { a: at(10, 16), b: at(10, 18), work: 2 * M, sessions: ['s3'], projects: ['p1'], bots: ['bot-1'], out: 0, back: 0, failed: 0 }
     ])
     assert.equal(made.sessions.find(({ key }) => key === 's1')!.dispatches.length, 3)
     const [first] = made.bots
@@ -229,7 +255,7 @@ describe('one day', () => {
   test('work handed to a session nobody knows stands by itself, so that all of it can be counted again', () => {
     const lines: Line[] = [turn('s', at(9), at(10), { bot: 'bot-1' }), { v: 1, kind: 'dispatch', id: 'd', session: null, project: 'p1', bot: 'bot-1', start: at(9), end: at(9.5), ok: true, again: false }]
     const made = day(lines)
-    assert.deepEqual(made.handed, [{ bot: 'bot-1', project: 'p1', out: at(9), back: at(9.5) }])
+    assert.deepEqual(made.handed, [{ bot: 'bot-1', project: 'p1', out: at(9), back: at(9.5), ok: true }])
     assert.deepEqual([made.bots[0]!.bursts[0]!.out, made.bots[0]!.bursts[0]!.back], [1, 1])
     assert.deepEqual(day(lines, { locked: new Map([['p1', 'one']]) }).handed, [])
   })
@@ -238,12 +264,15 @@ describe('one day', () => {
     const lines: Line[] = reads(at(0), at(24))
     for (let n = 0; n < 500; n++) lines.push(turn(`session-${n % 80}`, at(0, n * 2.5), at(0, n * 2.5 + 20), { bot: `bot-${n % 8}`, project: n % 3 ? `p${n % 12}` : null }))
     const make = () => day(lines, { keptSince: at(0) })
-    // The fastest of five: a busy machine is not slow code.
-    const took = Array.from({ length: 5 }, () => {
-      const start = performance.now()
+    // Only the time it had the processor: on a busy Mac it waits for that, and waiting is not slow code. The best of a few.
+    const { cpuUsage } = process as unknown as { cpuUsage(since?: { user: number; system: number }): { user: number; system: number } }
+    const took: number[] = []
+    while (took.length < 10 && !(Math.min(...took) < 100)) {
+      const start = cpuUsage()
       make()
-      return performance.now() - start
-    })
+      const { user, system } = cpuUsage(start)
+      took.push((user + system) / 1000)
+    }
     assert.ok(Math.min(...took) < 100, `${took.map(Math.round).join(', ')} ms`)
     const made = make()
     assert.equal(made.sessions.reduce((sum, session) => sum + session.pieces.length, 0), 500)

@@ -5,7 +5,7 @@ import { words } from '../words.ts'
 import type { Axis } from './axis.ts'
 import { MINUTE } from './scope.ts'
 import { locked, secrets } from './all.ts'
-import { axisOf, below, CARD, card, cards, chip, ground, hush, key, liveOf, runner, thread, waitLine, wordy, type Paint } from './pieces.ts'
+import { axisOf, below, CARD, card, cards, CHIP, chip, ground, hush, key, liveOf, runner, thread, waitLine, wordy, type Paint } from './pieces.ts'
 import { avatar, base, boxOf, colour, dashes, heightOf, middleOf, rope, sign, talk, widthOf } from './sheet.ts'
 import { chatsOf, countOf, inView, rowsOf, strands, within, workOf, type Work } from './shown.ts'
 
@@ -94,8 +94,8 @@ export function drawBot(paint: Paint, id: string | null): void {
   const F = isNarrow ? 56 : 128
   const working = seen(work)
   const sum = scope.work
-  const [out, back] = given(shown, id)
-  const facts = [words.sessions(countOf(working)), out || back ? words.time.given(out, back) : ''].filter(Boolean)
+  const [out, back, failed] = given(shown, id)
+  const facts = [words.sessions(countOf(working)), out || back || failed ? words.time.given(out, back, failed) : ''].filter(Boolean)
   sheet.el('--c', colour(ctx, bot).slice(4))
   sheet.add(id !== null && canChange && !shown.isGone(bot) ? `<button class="pic" data-tl="chat:${esc(id)}" data-bot="${esc(bot)}" data-key="tl-face" aria-label="${esc(words.time.chatOf(bot))}" title="${words.openBot}">${avatar(ctx, bot, F)}</button>` : `<span class="pic">${avatar(ctx, bot, F)}</span>`, { x: isNarrow ? 0 : (LEFT - F) / 2, y: 2 })
   if (ctx.isUnread(id)) {
@@ -185,14 +185,14 @@ export function drawBot(paint: Paint, id: string | null): void {
       }
       const asks = { axis, sessions: cell.works, unknown: shown.unknown }
       const at = { x: Math.max(x0 - 6, cell.a - 6), y: ly - 9, w: Math.max(24, Math.min(cell.b, axis.x1) - Math.max(cell.a, x0) + 12), h: 24 }
-      if (cell.kind === 'one') sheet.add(`<button class="hit" data-tl="session:${esc(one!.id)}" data-key="h-${esc(one!.id)}" aria-label="${esc(words.time.seeSession(cell.name, cell.long, one!.pieces.length))}"></button>`, at, asks)
+      if (cell.kind === 'one') sheet.add(`<button class="hit" data-tl="session:${esc(one!.id)}" data-menu="sid:${esc(one!.key)}" data-key="h-${esc(one!.id)}" aria-label="${esc(words.time.seeSession(cell.name, cell.long, one!.pieces.length))}"></button>`, at, asks)
       else sheet.add(`<div class="hit" role="img" tabindex="0" data-key="h-${label}-${cell.kind}" aria-label="${cell.name}"></div>`, at, asks)
       if (kind) ends.push({ y: ly, session: live.find((session) => session.id === one!.key)! })
     }
     const loose = live.filter((one) => one.project === project && !ends.some(({ session }) => session === one))
-    loose.forEach((session, i) => ends.push({ y: lineY(lanes - 1) + i * 36, session }))
+    loose.forEach((session, i) => ends.push({ y: lineY(lanes - 1) + i * (CHIP + 4), session }))
     y = first + Math.max(isNarrow ? lanes * pitch : need, isNarrow ? 0 : boxY + high + 58 - y, 0) + 12
-    if (loose.length > 1) y += (loose.length - 1) * 36
+    if (loose.length > 1) y += (loose.length - 1) * (CHIP + 4)
   }
 
   // ---- Its own chat ----
@@ -221,7 +221,7 @@ export function drawBot(paint: Paint, id: string | null): void {
   cards(paint, axis, list, { top: up, brace, bottom, from: isNarrow ? 0 : LEFT + 40, to: W, withBot: false })
   if (axis.b >= shown.day.now && axis.a <= shown.day.now) {
     for (const { y: ly, session } of ends) {
-      if (share) sheet.add(chip(paint, session), { x: now + 20, y: ly - 16, w: 176 })
+      if (share) sheet.add(chip(paint, session), { x: now + 20, y: ly - CHIP / 2, w: 176 })
       if (share) sheet.lines.push(`<path class="bus" stroke-width="2.5" d="M${now} ${ly}H${now + 20}"/>`)
       if (session.kind === 'run' || session.kind === 'fresh') sheet.lines.push(runner(paint, now, ly))
     }
@@ -239,11 +239,11 @@ export function drawBot(paint: Paint, id: string | null): void {
 /** What is private stands on the page of the bots, and where the sessions of no bot are. */
 const secretsHere = (paint: Paint, id: string | null): string => (id === null ? `<div class="tl-foot">${secrets(paint)}</div>` : '')
 
-/** Handed out by this bot in the hours in view, and handed in to it. */
-function given({ given: jobs, view }: Paint['shown'], id: string | null): [number, number] {
+/** Handed out by this bot in the hours in view, handed in to it, and failed. */
+function given({ given: jobs, view }: Paint['shown'], id: string | null): [number, number, number] {
   const mine = jobs.filter((one) => one.bot === id && id !== null)
   const inside = (time: number | null) => time !== null && time >= view[0] - MINUTE && time <= view[1] + 2 * MINUTE
-  return [mine.filter(({ out }) => inside(out)).length, mine.filter(({ back }) => inside(back)).length]
+  return [mine.filter(({ out }) => inside(out)).length, mine.filter(({ back, ok }) => ok && inside(back)).length, mine.filter(({ back, ok }) => !ok && inside(back)).length]
 }
 
 /** The other bots, with their work of the same hours, to change to. Gives back how far down they reach. */
@@ -262,7 +262,7 @@ function others({ sheet, ctx, shown, isNarrow }: Paint, id: string | null, bot: 
     const dot = ctx.isUnread(one.id) ? `<i class="tl-dot" title="${words.time.unreadDot}"></i>` : ''
     const name = esc(one.name)
     sheet.add(
-      `<button data-tl="bot:${one.id ?? ''}" data-bot="${name}" data-key="b-${name}" class="other"><span class="pic" style="position:relative">${avatar(ctx, one.name, 32)}${dot}</span><b>${name}</b><span class="m">${one.work ? words.time.len(one.work) : words.time.none}</span></button>`,
+      `<button data-tl="bot:${esc(one.id ?? '')}" data-bot="${name}" data-key="b-${name}" class="other"><span class="pic" style="position:relative">${avatar(ctx, one.name, 32)}${dot}</span><b>${name}</b><span class="m">${one.work ? words.time.len(one.work) : words.time.none}</span></button>`,
       { x: (i % columns) * (width / columns), y: y + 22 + Math.floor(i / columns) * high, w: width / columns - 4, h: high }
     )
   })

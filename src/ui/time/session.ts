@@ -4,7 +4,7 @@ import { esc } from '../parts.ts'
 import { words } from '../words.ts'
 import { busy, straight, type Axis } from './axis.ts'
 import { brief, dayName, dayOf, hm, ticks } from './clock.ts'
-import { chip, liveOf, runner, type Paint } from './pieces.ts'
+import { CHIP, chip, liveOf, runner, type Paint } from './pieces.ts'
 import { clip, lengthOf, merge, minus, MINUTE } from './scope.ts'
 import { avatar, boxOf, colour, rope, sign, widthOf } from './sheet.ts'
 import { strands, within, type Work } from './shown.ts'
@@ -73,15 +73,15 @@ export function drawSession(paint: Paint, work: Work): void {
   const kind = real && shown.window.isNow && !ctx.old ? real.kind : runs ? 'run' : 'done'
   sheet.add(`<span class="pic">${sign(ctx, { ...work, kind }, big)}</span>`, { x: 0, y: 4 })
   const from = (today[0] ?? jobs.at(-1))?.bot
-  const owner = from ? esc(shown.botLabel(from)) : ''
-  const sender = from ? esc(T.sentBy(shown.botLabel(from))).replace(owner, `<b>${owner}</b>`) : isOlder ? T.sentEarlier : T.sentByNobody
+  const owner = from ? shown.botLabel(from) : ''
+  const sender = from ? T.sentBy(owner, `<b>${esc(owner)}</b>`) : isOlder ? T.sentEarlier : T.sentByNobody
   const left = big + 20
   const id = work.botId
-  const face = `<button class="pic" data-tl="bot:${id ?? ''}" data-key="tl-owner" aria-label="${esc(words.look(work.bot))}" title="${esc(words.look(work.bot))}">${avatar(ctx, work.bot, 36)}</button>`
+  const face = `<button class="pic" data-tl="bot:${esc(id ?? '')}" data-key="tl-owner" aria-label="${esc(words.look(work.bot))}" title="${esc(words.look(work.bot))}">${avatar(ctx, work.bot, 36)}</button>`
   const days = dayOf(a) !== dayOf(b)
   const stamp = (time: number) => (days ? `${dayName(time)} ${hm(time)}` : hm(time))
   const number = (label: string, value: string, more: string) => `<div class="big"><span class="m">${label}</span><b>${value}</b><span class="m">${more}</span></div>`
-  const story = [today.length > 1 && T.againTimes(today.length - 1), asks.length > 0 && T.askedTimes(asks.length)].filter(Boolean).join(words.comma) || (jobs.some(({ back }) => back === null) ? T.notBack : jobs.length ? T.inOneGo : '')
+  const story = [today.length > 1 && T.againTimes(today.length - 1), asks.length > 0 && T.askedTimes(asks.length)].filter(Boolean).join(words.comma) || (jobs.some(({ back }) => back === null) ? T.notBack : jobs.at(-1)?.ok && kind !== 'fail' ? T.inOneGo : '')
   const sums = sheet.add(
     `<div style="display:flex;flex-wrap:wrap;gap:8px ${isNarrow ? 24 : 40}px">${number(T.works, isBlank ? T.notKnown : T.len(works), isBlank ? '' : T.parts(spans.length))}${number(T.waitsFor, isBlank ? T.notKnown : T.len(waits), isBlank ? '' : T.share(Math.round((100 * waits) / Math.max(1, b - a))))}${number(T.fromTo(stamp(a), (runs || isOpen) && day.now < day.to ? T.now : stamp(b)), T.len(b - a), story)}</div>`,
     isNarrow ? { x: 0, y: 0, w: W } : { right: 0, y: 8 }
@@ -180,7 +180,7 @@ export function drawSession(paint: Paint, work: Work): void {
   if (runs) {
     const x = axis.X(day.now)
     sheet.lines.push(runner(paint, x, y))
-    if (real && !isNarrow) sheet.add(chip(paint, liveOf(paint).find((one) => one.id === real.id) ?? real), { x: x + 20, y: y - 16, w: 156 })
+    if (real && !isNarrow) sheet.add(chip(paint, liveOf(paint).find((one) => one.id === real.id) ?? real), { x: x + 20, y: y - CHIP / 2, w: 156 })
   }
   for (const { x, w } of axis.cuts) {
     const wave = (at: number) => `<path class="torn" d="M${at} ${y - 34}${Array.from({ length: 8 }, (_, i) => `q${i % 2 ? -3.5 : 3.5} 4.25 0 8.5`).join('')}"/>`

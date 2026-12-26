@@ -2,7 +2,7 @@
 /* File boxes: a bot puts its work into an envelope, which runs along the line to a cardboard file box and on to a session's window.
    A coloured line = which bot; blue = works, red = waits for you, amber only for "N waiting", green = done, grey blue = watching. */
 import type { ThemeParts } from '../drawing.ts'
-import { agentName, botVar, cutNames, esc, faceOf, kindOf, LOOSE, ME } from '../parts.ts'
+import { agentName, botVar, crew, crewRows, cutNames, esc, faceOf, kindOf, LOOSE, ME } from '../parts.ts'
 import { words } from '../words.ts'
 
 const tint=b=>`--c:var(${botVar(b)})`;
@@ -65,10 +65,11 @@ const GLYPH={
   run:'<g class="pr-dots"><circle cx="9.200" cy="16.500" r="2" fill="currentColor"/><circle cx="15" cy="16.500" r="2" fill="currentColor"/><circle cx="20.800" cy="16.500" r="2" fill="currentColor"/></g>',
   watch:'<path d="M7 16.500q8-8.600 16 0q-8 8.600-16 0z" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linejoin="round"/><circle class="pr-pupil" cx="15" cy="16.500" r="2.300" fill="currentColor"/>',
   stop:'<g class="pr-hand"><path d="M11 17v-4.500M13.700 16v-5M16.400 16v-5M19.100 17v-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 15.500h10.100v2.500a4 4 0 0 1-4 4h-2.200c-2.300 0-3.900-2-3.900-4z" fill="currentColor"/><path d="M10.500 19.500l-2.700-2.600" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>',
+  fail:'<path d="M10.500 12l9 9M19.500 12l-9 9" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/>',
   unknown:'<path d="M12 13.800a3.200 3.200 0 1 1 4.800 2.800Q15 17.600 15 19M15 22.300v.100" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>',
   fresh:'<path d="M15 10.500l1.800 4.200 4.200 1.800-4.200 1.800L15 22.500l-1.800-4.200L9 16.500l4.200-1.800z" fill="currentColor"/>'};
 const BARS='<path d="M11.500 12.500v8M18.500 12.500v8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>';
-const TONE={unknown:'--muted',done:'--done',run:'--run',fresh:'--run',watch:'--watch',stop:'--stop'};
+const TONE={unknown:'--muted',fail:'--ink',done:'--done',run:'--run',fresh:'--run',watch:'--watch',stop:'--stop'};
 const BUBBLE='M6 3h18a3.500 3.500 0 0 1 3.500 3.500v14a3.500 3.500 0 0 1-3.500 3.500H13l-5 4v-4H6a3.500 3.500 0 0 1-3.500-3.500v-14A3.500 3.500 0 0 1 6 3z';
 const TERM='M3.500 3h23a1 1 0 0 1 1 1v19a1 1 0 0 1-1 1h-23a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z';
 const MARK={
@@ -136,10 +137,10 @@ function render(root,ctx){
     const p=by(RAW.projects,e.p), others=p.private?[]:(p.bots||[]).filter(x=>x!==b.name), key=(free?LOOSE:b.name)+'|'+e.p, live=e.list, all=p.sessions;
     const piles=[['done',e.done||[],key],['unknown',e.unknown||[],key+'|unknown']].filter(x=>x[1].length).map(x=>[...x,isOpen(ctx,x[2])]), opened=piles.filter(x=>x[3]).reduce((n,x)=>n+x[1].length*36+6,0);
     const rows=live.length+piles.length, listH=Math.max(1,rows)*ROW+Math.max(0,rows-1)*GAP+opened;
-    const share=!tight&&others.length, metaH=tight?0:30+(share&&W!=='mid'?(W==='phone'?48:32):0), pad=W==='phone'||tight?0:Math.max(0,metaH-(listH-BH)/2);
+    const phone=W==='phone', line=others.length?(phone?24:18):0, metaH=(tight?(line?8:0):30)+line+crewRows(ctx,others,e.p)*(phone?44:28), pad=phone?0:Math.max(0,metaH-(listH-BH)/2);
     const count=e.thin?h.under(e):(free?words.looseOf:words.sessionsOf)(e.n,all);
     const leaf=piles.map(([word,a,k,open],i)=>`<li class="pr-done${live.length?'':' alone'}" style="--k:var(${TONE[word]});height:${ROW}px" data-leaf><button data-old="${esc(k)}" data-key="old-${esc(k)}" aria-expanded="${open}">${session({kind:word,agent:'claude'},{size:34,badge:false,pile:a.length>1})}<span class="pr-name">${words.folded(words.state[word],a.length)}</span><span class="pr-ag">${a.length>1?words.latestOne+' ':''}${words.ago(Math.min(...a.map(s=>s.hours)))}</span><span class="pr-more">${tight&&!i?`<span class="pr-tot">${words.workspaces(p.workspaces)}<br>${words.projectTotal(all)}</span>`:open?words.fold:words.unfold}<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><path d="${open?'M2.500 7.500L6 4l3.500 3.500':'M2.500 4.500L6 8l3.500-3.500'}" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></li>${open?`<li class="pr-olds"><ul>${a.map(mini).join('')}</ul></li>`:''}`).join('');
-    return `<section class="pr-proj${live.some(s=>s.fresh)?' lit':''}${live.some(s=>kindOf(s)==='stop')?' stuck':''}${e.thin?' thin':''}" data-p="${esc(e.p)}" style="padding-bottom:${Math.round(pad)}px"><div class="pr-pn" style="width:${BW}px;height:${Math.round(BH)}px;margin-bottom:${W==='phone'?metaH:0}px"><div role="img" aria-label="${esc(e.p+words.comma+(p.private?words.locked:words.workspaces(p.workspaces)))}" title="${esc(h.why(e))}">${box(p,{w:BW,slots:h.slots(e.p,b.name),name:true})}</div>${tight?'':`<div class="pr-meta"><span>${count}</span>${share?`<div class="pr-also"><span>${words.also}</span>${others.map(o=>`<button title="${esc(o)}" aria-label="${esc(o)}" data-bot="${esc(o)}" data-key="o-${esc(e.p+o)}">${avatar(o,{size:24})}<span>${esc(o)}</span></button>`).join('')}</div>`:''}</div>`}</div><ul class="pr-list" style="gap:${GAP}px">${live.map(card).join('')}${leaf}${e.thin&&tight?`<li class="pr-thin">${count}</li>`:''}</ul></section>`};
+    return `<section class="pr-proj${live.some(s=>s.fresh)?' lit':''}${live.some(s=>kindOf(s)==='stop')?' stuck':''}${e.thin?' thin':''}" data-p="${esc(e.p)}" style="padding-bottom:${Math.round(pad)}px"><div class="pr-pn" style="width:${BW}px;height:${Math.round(BH)}px;margin-bottom:${W==='phone'?metaH:0}px"><div role="img" aria-label="${esc(e.p+words.comma+(p.private?words.locked:words.workspaces(p.workspaces)))}" title="${esc(h.why(e))}">${box(p,{w:BW,slots:h.slots(e.p,b.name),name:true})}</div><div class="pr-meta">${tight?'':`<span>${count}</span>`}${crew(ctx,others,e.p)}</div></div><ul class="pr-list" style="gap:${GAP}px">${live.map(card).join('')}${leaf}${e.thin&&tight?`<li class="pr-thin">${count}</li>`:''}</ul></section>`};
   const none=`<section class="pr-proj pr-none"><div class="pr-pn" style="width:${BW}px;height:${Math.round(BH)}px">${box({name:'',workspaces:0},{w:BW,name:true,ws:false})}</div><p><b>${words.noProjectYet}</b><span>${words.willGrow}</span>${h.hang(b.name)}</p></section>`;
   root.innerHTML=`<div class="pr-one ${W}${tight?' tight':''}${solo?' solo':''}">${rail}<div class="pr-tree" style="--face:${face}px;--bw:${BW}px"><svg class="pr-wires" aria-hidden="true"></svg><div class="pr-colh pr-h1">${icon('bot')}${words.bots}</div><div class="pr-colh pr-h2">${icon('workspace')}${words.projects}</div><div class="pr-colh pr-h3">${icon('session')}${words.agentSessions}</div>${boss}<div class="pr-projs">${es.length?es.map(proj).join(''):none}</div></div></div>`;
   enter=ctx.enter&&!h.counts(b.name).fresh&&ctx.motion;
@@ -247,9 +248,6 @@ const css=`
 .th-footprint .pr-proj{position:relative;display:grid;grid-template-columns:var(--bw) minmax(0,1fr);column-gap:54px;align-items:center}
 .th-footprint .pr-pn{position:relative}
 .th-footprint .pr-meta{position:absolute;left:3px;top:calc(100% + 7px);white-space:nowrap;font-size:12px;line-height:18px;color:var(--muted)}
-.th-footprint .pr-also{display:flex;align-items:center;gap:4px 8px;margin-top:4px}
-.th-footprint .pr-one .pr-also button{display:inline-flex;align-items:center;gap:5px;min-height:26px;white-space:nowrap;border-radius:13px;padding-right:4px}
-.th-footprint .pr-one .pr-also button:hover{color:var(--ink);background:var(--hover)}
 
 .th-footprint .pr-one .pr-list{display:grid;min-width:0;width:100%;max-width:380px;justify-self:end}
 .th-footprint .pr-one :is(.pr-ses,.pr-done){position:relative;box-sizing:border-box;border-radius:7px}
@@ -321,10 +319,6 @@ const css=`
 .th-footprint .mid .pr-h3{margin-left:calc(var(--bw) + 38px)}
 .th-footprint .pr-one.mid .pr-old{column-gap:7px}
 .th-footprint .pr-one.mid .pr-olds{margin-left:16px}
-.th-footprint .mid .pr-meta{display:flex;align-items:center;gap:6px;top:calc(100% + 3px);min-height:26px}
-.th-footprint .mid .pr-also{margin:0;gap:2px}
-.th-footprint .mid .pr-also>span,.th-footprint .mid .pr-also button>span:last-child{display:none}
-.th-footprint .pr-one.mid .pr-also button{padding:0}
 .th-footprint .pr-one:is(.mid,.phone) :is(.pr-ses,.pr-done>button,.pr-lock){padding:0 10px 0 13px;column-gap:9px}
 .th-footprint .pr-one:is(.mid,.phone) .pr-ses .pr-name{font-size:14px}
 .th-footprint .pr-one.mid .pr-rail .pr-bot .pr-n{max-width:74px}
@@ -345,7 +339,6 @@ const css=`
 .th-footprint .pr-one.phone .pr-list{width:auto;max-width:none;justify-self:stretch;padding-left:40px}
 .th-footprint .pr-one.phone .pr-olds{margin-left:-30px}
 .th-footprint .pr-one.phone .pr-old{grid-template-columns:20px minmax(0,1fr) 14px 64px;height:44px}
-.th-footprint .pr-one.phone .pr-also button{min-height:44px}
 .th-footprint .pr-one.phone .pr-old .pr-name{line-height:44px}
 
 /* What runs once: entrances and starts. The fill is only backwards, so nothing of it stays on the page afterwards */
@@ -372,7 +365,7 @@ const css=`
 .th-footprint[data-motion=on] .pr-hand{transform-box:fill-box;transform-origin:50% 100%;animation:pr-wave 5s ease-in-out infinite}
 .th-footprint[data-motion=off] .pr-one *{animation:none;transition:none}
 /* English is longer, and has spaces to keep. Nothing here reaches Chinese. */
-.th-footprint:lang(en) .pr-pair{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+.th-footprint:lang(en) .pr-pair{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.th-footprint .pr-pair .pr-rt{gap:5px}
 .th-footprint:lang(en) .pr-one.wide .pr-pair .pr-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .th-footprint:lang(en) .pr-also:has(>button:nth-of-type(3)) button>span:last-child{display:none}
 @media (max-width:1000px){.th-footprint:lang(en) .pr-more{font-size:0}.th-footprint:lang(en) .pr-tot{font-size:12px}}

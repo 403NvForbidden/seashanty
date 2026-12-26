@@ -6,6 +6,7 @@ import { base64, codeOf, png } from '../png.ts'
 import type { Page } from './browser.ts'
 import { timeline } from './days.ts'
 import { inParallel, Kit, type Look, MAP_SIDES } from './kit.ts'
+import { drawn } from './only.ts'
 import { picture } from './worlds.ts'
 
 const kit = await Kit.start()
@@ -42,7 +43,7 @@ describe('uploaded pictures', () => {
       ...SIDES.map((side) => ({ fixture: 'busy' as const, view: 'side' as const, dark, settings: { theme, side }, more: CREW }))
     ])
   )
-  test('drawn well in every theme, layout and sidebar, light and dark', async () => {
+  drawn('drawn well in every theme, layout and sidebar, light and dark', async () => {
     if (!kit) return
     const bad: string[] = []
     await inParallel(looks, async (look) => {
@@ -52,7 +53,7 @@ describe('uploaded pictures', () => {
     assert.equal(bad.sort().join('\n'), '')
   })
 
-  test('a picture fills a round or squared frame that has a ground, and is square itself', async () => {
+  drawn('a picture fills a round or squared frame that has a ground, and is square itself', async () => {
     if (!kit) return
     await inParallel(looks.filter((look) => !look.dark), async (look) => {
       const { page } = await kit.open(look)
@@ -78,14 +79,14 @@ describe('uploaded pictures', () => {
     })
   })
 
-  test('sea: an upload is a porthole on the stand, not a figure', async () => {
+  drawn('sea: an upload is a porthole on the stand, not a figure', async () => {
     if (!kit) return
     const { page } = await kit.open({ fixture: 'busy', view: 'one', settings: { theme: 'sea' }, more: CREW })
     assert.equal(await page.run(() => document.querySelectorAll('.sea-statue .sea-fig > image[clip-path]').length), 1)
     await page.close()
   })
 
-  test('the timeline has them on every page of it, and nothing of one that was replaced', async () => {
+  drawn('the timeline has them on every page of it, and nothing of one that was replaced', async () => {
     if (!kit) return
     const looks = (['all', 'one', 'side'] as const).flatMap((view) => THEMES.map((theme): Look => ({ fixture: 'busy', view, settings: { theme, view: 'timeline', side: 'timeline' }, more: { ...timeline(), ...CREW, settings: { ...timeline().settings!, view: 'timeline', side: 'timeline' } } })))
     await inParallel(looks, async (look) => {
@@ -107,14 +108,14 @@ describe('uploaded pictures', () => {
     })
   })
 
-  test('the list to pick a bot from has them too', async () => {
+  drawn('the list to pick a bot from has them too', async () => {
     if (!kit) return
     const { page } = await kit.open({ fixture: 'busy', view: 'side', more: more(CREW.avatars!, { kind: 'none' }) })
     await page.until(() => document.querySelectorAll('.ov-pick img[src^="data:image/webp"]').length === 5)
     await page.close()
   })
 
-  test('the page keeps a small still one, whatever came', async () => {
+  drawn('the page keeps a small still one, whatever came', async () => {
     if (!kit) return
     const { page } = await kit.open({ fixture: 'busy', view: 'all', more: CREW })
     const all = await uploads(page)
@@ -136,7 +137,7 @@ describe('uploaded pictures', () => {
     await still.close()
   })
 
-  test('one that does not decode, one with nothing on it and one that is gone are letters; the others stay', async () => {
+  drawn('one that does not decode, one with nothing on it and one that is gone are letters; the others stay', async () => {
     if (!kit) return
     const avatars = { harbor: plain.answer, kite: cut.answer, owl: empty.answer, moss: { upload: 'aaaaaaaaaaaaaaaa' }, quill: { missing: 'broken' } }
     const { page } = await kit.open({ fixture: 'busy', view: 'side', more: more(avatars, { kind: 'none' }) })
@@ -172,7 +173,7 @@ describe('uploaded pictures', () => {
   }
 
   for (const why of ['changed', 'missing', 'no-home']) {
-    test(`${why}: the picture that was there stays, and the new one comes within the next minute`, async () => {
+    drawn(`${why}: the picture that was there stays, and the new one comes within the next minute`, async () => {
       if (!kit) return
       const { page } = await kit.open({ fixture: 'busy', view: 'side', more: more({ kite: plain.answer }, { kind: 'none' }) })
       await page.until(() => document.querySelector('[data-choose=kite] img[src^="data:image/webp"]'))
@@ -193,7 +194,7 @@ describe('uploaded pictures', () => {
     })
   }
 
-  test('a picture that never comes: the letter after two minutes, and requests that end', async () => {
+  drawn('a picture that never comes: the letter after two minutes, and requests that end', async () => {
     if (!kit) return
     const { page } = await kit.open({ fixture: 'busy', view: 'side', more: more({ kite: plain.answer }, { kind: 'none' }) })
     await replaced(page, 'changed')
@@ -218,7 +219,7 @@ describe('uploaded pictures', () => {
     await page.close()
   })
 
-  test('a file that is no picture is not asked for again until the code changes', async () => {
+  drawn('a file that is no picture is not asked for again until the code changes', async () => {
     if (!kit) return
     const { page } = await kit.open({ fixture: 'busy', view: 'side', more: more({ kite: plain.answer }, { kind: 'none' }) })
     for (const why of ['unsafe-picture', 'too-big']) {
@@ -234,7 +235,7 @@ describe('uploaded pictures', () => {
     await page.close()
   })
 
-  test('the worker does not answer for a while: asked again, and each picture is asked for only once', async () => {
+  drawn('the worker does not answer for a while: asked again, and each picture is asked for only once', async () => {
     if (!kit) return
     const { page } = await kit.open({ fixture: 'busy', view: 'side', more: more({ kite: plain.answer }, { kind: 'none' }) })
     const asked = () => page.run(() => fake.asked.filter((one) => one.name === 'upload').length)

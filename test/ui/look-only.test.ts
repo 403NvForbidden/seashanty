@@ -1,13 +1,14 @@
 // The full page in a place that only shows it (host.ts): the same picture, and nothing to change.
-import { assert, describe, test } from 'orca/testing'
+import { assert, describe } from 'orca/testing'
 import type { Layout, Theme } from '../../src/protocol.ts'
 import { words } from '../../src/ui/words.ts'
 import type { Page } from './browser.ts'
 import { inParallel, Kit, type Look } from './kit.ts'
+import { drawn } from './only.ts'
 
 const kit = await Kit.start()
 function looking(name: string, look: Partial<Look>, work: (page: Page) => Promise<void>): void {
-  test(name, async () => {
+  drawn(name, async () => {
     if (!kit) return
     const { page } = await kit.open({ fixture: 'busy', view: 'one', lookOnly: true, ...look })
     await work(page)
@@ -21,7 +22,7 @@ const stopped = '#stage [data-sid="p-shore:1:首页 加载慢"]'
 const toast = (page: Page) => page.run(() => document.getElementById('ov-toast')!.innerText)
 
 describe('a place that only shows the page', () => {
-  test('the drawing is the same, but for the hints and 「挂项目」', async () => {
+  drawn('the drawing is the same, but for the hints and 「挂项目」', async () => {
     if (!kit) return
     const looks: Look[] = [
       ...(Object.keys(words.themes) as Theme[]).map((theme) => ({ fixture: 'busy' as const, view: 'one' as const, settings: { theme } })),

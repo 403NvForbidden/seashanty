@@ -22,6 +22,8 @@ export const pane = (n: number) => `structured-agent-session-${sessionId(n)}:${h
 export interface FakeSession {
   n: number
   name?: string | null
+  /** As Orca says it: in both places, or in an older one of them. */
+  failed?: 'both' | 'outcome' | 'activity'
   state?: string | null
   monitoring?: boolean
   parent?: string
@@ -49,7 +51,7 @@ export interface FakeWorkspace {
 const without = (row: object, lacks: readonly string[] = []) =>
   Object.fromEntries(Object.entries(row).filter(([key]) => !lacks.includes(key)))
 
-function agent({ n, name = `session ${n}`, state = 'done', monitoring, parent, childOf, at = n, lacks }: FakeSession) {
+function agent({ n, name = `session ${n}`, state = 'done', monitoring, parent, childOf, at = n, lacks, failed }: FakeSession) {
   return without({
     paneKey: pane(n),
     orcaSessionId: sessionId(n),
@@ -65,11 +67,11 @@ function agent({ n, name = `session ${n}`, state = 'done', monitoring, parent, c
     toolName: leak('toolName'),
     toolInput: leak('toolInput'),
     botLatestRequest: { from: leak('from'), text: leak('text') },
-    ...(state === null ? {} : { mainAgent: { state, stateStartedAt: at } }),
+    ...(state === null ? {} : { mainAgent: { state, ...(failed === 'both' || failed === 'outcome' ? { outcome: 'failure' } : {}), stateStartedAt: at } }),
     stateStartedAt: at,
     updatedAt: at + 1,
     children: [{ prompt: leak('child') }],
-    activity: { listed: true, title: leak('title'), ...(childOf ? { childOf } : {}) }
+    activity: { listed: true, title: leak('title'), ...(failed === 'both' || failed === 'activity' ? { status: 'failed' } : {}), ...(childOf ? { childOf } : {}) }
   }, lacks)
 }
 
@@ -136,3 +138,8 @@ export function timeline(config: Config = CONFIG, botCount = 3) {
     }
   }
 }
+
+/** Orca is where it should be. */
+export const APP = '/fake/Applications/Orca.app'
+export const HERE = async () => ({ app: APP })
+export const ORCA_BIN = `${APP}/Contents/Resources/bin/orca`
