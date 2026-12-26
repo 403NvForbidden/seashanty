@@ -111,29 +111,14 @@ describe('the timeline with a full day', () => {
     return page
   }
 
-  drawn('names beside now can be read whole, on two lines when they are long; the state is in the hint', async () => {
+  drawn('on the page of a bot names can be read whole; on that of all the one that needs somebody is whole in the hint, with its state', async () => {
     for (const width of [1280, 1440]) for (const language of ['zh', 'en'] as const) for (const view of ['one', 'all'] as const) {
       const page = await open(language, view, width, 2)
-      const chips = await page.run(() =>
-        Array.from(document.querySelectorAll<HTMLElement>('.tl-sheet .chip')).map((chip) => {
-          const name = chip.querySelector('b')!
-          const range = document.createRange()
-          const box = name.getBoundingClientRect()
-          const letters = [...name.textContent!]
-          let seen = 0
-          for (let i = 0; i < letters.length; i++) {
-            range.setStart(name.firstChild!, i)
-            range.setEnd(name.firstChild!, i + 1)
-            const letter = range.getBoundingClientRect()
-            if (letter.bottom <= box.bottom + 1 && letter.right <= box.right + 1) seen++
-          }
-          return { name: name.textContent!, seen, says: chip.title, fits: name.getBoundingClientRect().height <= chip.clientHeight }
-        })
-      )
-      assert.ok(chips.length >= (view === 'all' ? 12 : 2), `${width} ${language} ${view}: ${chips.length}`)
-      for (const { name, seen, says, fits } of chips) {
-        assert.ok(seen === [...name].length && fits, `${width} ${language} ${view}: ${seen} letters of ${name}`)
-        assert.ok(says.includes(name) && Object.values(wordsIn(language).state).some((state) => says.includes(state)), says)
+      const names = await page.run((q) => Array.from(document.querySelectorAll<HTMLElement>(q)).map((one) => ({ name: one.querySelector('b')!.textContent!, isCut: one.querySelector('b')!.scrollWidth > one.querySelector('b')!.clientWidth, hint: one.title })), view === 'all' ? '.st.stop' : '.job')
+      assert.ok(names.length >= 2, `${width} ${language} ${view}: ${names.length}`)
+      for (const { name, isCut, hint } of names) {
+        if (view === 'one') assert.ok(!isCut && hint.includes(name), `${width} ${language}: ${name}`)
+        else assert.ok(hint.includes(LONG[language === 'en' ? 0 : 1]!.slice(0, 24)) && hint.includes(wordsIn(language).state.stop), hint)
       }
       await page.close()
     }
@@ -144,17 +129,17 @@ describe('the timeline with a full day', () => {
       const page = await open('en', 'all', width, atOnce, live)
       const over = await page.run(() => {
         const rows = Array.from(document.querySelectorAll<SVGGElement>('.tl svg.w g.x[data-p]')).map((row) => {
-          const boxes = Array.from(row.querySelectorAll<SVGPathElement>('path.busy')).map((path) => [path.getBBox(), Number(path.getAttribute('stroke-width')) / 2] as const)
+          const boxes = Array.from(row.querySelectorAll<SVGRectElement>('rect.work')).map((one) => [one.getBBox(), 0] as const)
           return { name: row.dataset.b, top: Math.min(...boxes.map(([box, half]) => box.y - half)), bottom: Math.max(...boxes.map(([box, half]) => box.y + box.height + half)) }
         }).filter(({ top }) => Number.isFinite(top)).sort((x, y) => x.top - y.top)
         return [rows.length, ...rows.slice(1).flatMap((row, i) => (row.top < rows[i]!.bottom + 2 ? [`${rows[i]!.name} ends at ${rows[i]!.bottom}, ${row.name} begins at ${row.top}`] : []))]
       })
       assert.deepEqual(over, [12], `${width} px, ${atOnce} at once`)
-      const chips = await page.run(() => {
-        const all = Array.from(document.querySelectorAll<HTMLElement>('.tl-sheet .chip')).map((chip) => chip.getBoundingClientRect())
-        return all.some((one, i) => all.some((other, k) => k > i && one.left < other.right && other.left < one.right && one.top < other.bottom && other.top < one.bottom))
+      const states = await page.run(() => {
+        const all = Array.from(document.querySelectorAll<HTMLElement>('.tl-sheet .tl-tail')).map((one) => one.getBoundingClientRect())
+        return all.some((one, i) => all.some((other, k) => k > i && one.left < other.right && other.left < one.right && one.top < other.bottom - 1 && other.top < one.bottom - 1))
       })
-      assert.equal(chips, false, `${width} px, ${atOnce} at once: chips lie on each other`)
+      assert.equal(states, false, `${width} px, ${atOnce} at once: what stands at the end lies on each other`)
       await page.close()
     }
   })

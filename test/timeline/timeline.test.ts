@@ -344,6 +344,472 @@ describe('work handed out, and what waits', () => {
     const files = await Promise.all((await readdir(t.folder)).filter((name) => name.endsWith('.jsonl')).map((name) => readFile(join(t.folder, name), 'utf8')))
     assert.ok(!files.join().includes('call'), 'titles are not stored')
   })
+  test('who ended a wait: the owner, the bot, or nobody says; asked again is no new wait; an Orca that does not note it', async () => {
+    const t = await make({ now: at(20) })
+    t.db.botItem(1, botId(1), 'one', [[at(8), 'needs_you', 'bot'], [at(9), 'needs_you', 'bot'], [at(10), 'working', 'owner'], [at(12), 'needs_you', 'bot'], [at(13), 'done', 'bot']])
+    t.db.botItem(2, botId(1), 'two', [[at(8), 'needs_you'], [at(9), 'done']])
+    await t.look()
+    const waits = async () => (await t.lines()).flatMap((line) => (line.kind === 'wait' ? [[line.item, line.start, line.end, line.by ?? null]] : []))
+    assert.deepEqual(await waits(), [[1, at(8), at(10), 'owner'], [1, at(12), at(13), 'bot'], [2, at(8), at(9), null]])
+    const { waiting } = await t.day()
+    assert.deepEqual(waiting.items.map(({ item, began, by }) => [item, began, by]), [[1, [at(8), at(12)], ['owner', 'bot']], [2, [at(8)], [null]]])
+    assert.ok(!(await readFile(join(t.folder, `${DAY}.jsonl`), 'utf8')).includes(LEAK))
+
+    // A file from before says nothing of it: the next start adds it, once.
+    const path = join(t.folder, `${DAY}.jsonl`)
+    await t.timeline.stop()
+    await writeFile(path, (await readFile(path, 'utf8')).replaceAll(/,"by":"(owner|bot)"/g, ''))
+    const again = await restarted(t)
+    const ended = async () => (await again.lines()).flatMap((line) => (line.kind === 'wait' && line.by ? [[line.item, line.by]] : []))
+    assert.deepEqual(await ended(), [[1, 'owner'], [1, 'bot']])
+    await again.look()
+    assert.equal((await ended()).length, 2)
+    assert.deepEqual((await again.day()).waiting.items.find(({ item }) => item === 1)!.by, ['owner', 'bot'])
+
+    const old = await make({ now: at(20) })
+    old.db.run('items', 'ALTER TABLE item_events DROP COLUMN actor')
+    old.db.run('items', "INSERT INTO items VALUES ('uid-1', 1, ?, 'one', '')", botId(1))
+    for (const [time, to] of [[at(8), 'needs_you'], [at(9), 'done']] as const) old.db.run('items', "INSERT INTO item_events (item_uid, kind, data, created_at) VALUES ('uid-1', 'status', ?, ?)", JSON.stringify({ to }), time)
+    await old.look()
+    assert.deepEqual([(await old.day()).off, (await old.lines()).filter((line) => line.kind === 'wait').length, old.logs], [[], 1, []])
+  })
+
+  test('what the work of an item did since: also when Orca forgot the session, from the files; nothing of what is private', async () => {
+    const t = await make({ now: at(12) })
+    t.db.chat(s1, space(1))
+    t.db.turn(s1, { start: at(-60), end: at(-59) })
+    t.db.turn(s1, { start: at(9), end: at(9, 30) })
+    t.db.chat(s2, space(2))
+    t.db.turn(s2, { start: at(-30), end: at(-29) })
+    t.db.chat(s3, HOME)
+    t.db.dispatch('ctx-1', { session: s1, creator: s3, workspace: space(1), out: at(-60), back: at(-59) })
+    t.db.dispatch('ctx-2', { session: s2, creator: s3, workspace: space(2), out: at(-30), back: at(-29) })
+    t.db.dispatch('ctx-4', { session: null, creator: s3, workspace: space(2), out: at(-30), back: at(-29) })
+    t.db.botItem(1, botId(1), 'both', [[at(-28), 'needs_you']], ['ctx-1', 'ctx-2'])
+    t.db.botItem(2, botId(1), 'still', [[at(-28), 'needs_you']], ['ctx-2'])
+    t.db.botItem(3, botId(1), 'no link', [[at(-28), 'needs_you']])
+    t.db.botItem(4, botId(1), 'which', [[at(-28), 'needs_you']], ['ctx-4'])
+    // Its title stays hidden, so its work does too.
+    t.db.botItem(5, botId(3), 'discreet', [[at(-28), 'needs_you']], ['ctx-2'])
+    await t.look()
+    const linksOf = (day: TimelineDay) => day.waiting.items.map(({ item, links }) => [item, links?.map(({ session, last, since }) => [session, last, since / M])])
+    const expected = [[1, [[s1, at(9, 30), 30], [s2, at(-29), 0]]], [2, [[s2, at(-29), 0]]], [3, undefined], [4, [[null, null, 0]]], [5, undefined]]
+    assert.deepEqual(linksOf(await t.day()), expected)
+    // The day before: what had been done by its end.
+    assert.deepEqual(linksOf(await t.day('2026-12-23'))[0], [1, [[s1, at(-59), 0], [s2, at(-29), 0]]])
+
+    t.db.forget(s2)
+    const again = await restarted(t)
+    assert.deepEqual(linksOf(await again.day()), expected)
+    // Without the chats nobody can say that nothing was done.
+    again.db.run('chats', 'ALTER TABLE journal_items RENAME COLUMN lifecycle_state TO other')
+    again.db.chat(s4, space(1))
+    await again.look()
+    assert.ok((await again.day()).waiting.items.every(({ links }) => links === undefined))
+  })
+
+  test('“no work since” only when every source of it can be read: work handed out, chats, and agents in a terminal', async () => {
+    for (const [name, table, column] of [['mail', 'dispatch_contexts', 'dispatched_at'], ['chats', 'journal_chat_state', 'workspace_id'], ['search', 'messages', 'ts']] as const) {
+      const t = await make({ now: at(11) })
+      t.db.terminal(s1, pathOf(space(1)), [[at(8), 'user'], [at(8, 10), 'assistant']])
+      t.db.dispatch('ctx-1', { session: s1, creator: s2, workspace: space(1), out: at(8), back: at(8, 10) })
+      t.db.botItem(1, botId(1), 'x', [[at(9), 'needs_you']], ['ctx-1'])
+      const linked = async () => (await t.day()).waiting.items.map(({ links, worked }) => [links?.map(({ last }) => last) ?? null, worked ?? null])
+      await t.look()
+      assert.deepEqual(await linked(), [[[at(8, 10)], 0]], name)
+      t.db.run(name, `ALTER TABLE ${table} RENAME COLUMN ${column} TO other`)
+      await t.look()
+      // Its item may stand there; what its session did since, nobody can say.
+      const [now] = await linked()
+      assert.ok(!now || now[0] === null || (now[0] as (number | null)[]).every((last) => last === null), `${name}: ${JSON.stringify(now)}`)
+      t.db.run(name, `ALTER TABLE ${table} RENAME COLUMN other TO ${column}`)
+      await t.look()
+      assert.deepEqual(await linked(), [[[at(8, 10)], 0]], name)
+    }
+  })
+
+  test('an answer sets the bot to work; what the owner cancels, finishes or puts back is closed, and not answered', async () => {
+    const t = await make()
+    const ends = [['working', 'owner'], ['canceled', 'owner'], ['planned', 'owner'], ['done', 'owner'], ['done', 'bot'], ['working', 'somebody']] as const
+    for (const [n, [to, by]] of ends.entries()) t.db.botItem(n + 1, botId(1), 'x', [[at(8), 'needs_you', 'bot'], [at(9), to, by]])
+    await t.look()
+    const expected = ['owner', 'closed', 'closed', 'closed', 'bot', null]
+    assert.deepEqual((await t.lines()).flatMap((line) => (line.kind === 'wait' ? [line.by ?? null] : [])), expected)
+    assert.deepEqual((await t.day()).waiting.items.map(({ by }) => by![0]), expected)
+  })
+
+  test('the items cannot be read since a restart: no day says that nothing waited', async () => {
+    const t = await make()
+    t.db.botItem(1, botId(1), 'x', [[at(-14), 'needs_you']])
+    await t.look()
+    const yesterday = '2026-12-23'
+    const both = async (from: typeof t) => [await from.day(yesterday), await from.day()].map(({ off, waiting }) => [off.includes('items'), waiting.items.length])
+    assert.deepEqual(await both(t), [[false, 1], [false, 1]])
+    t.db.run('items', 'ALTER TABLE items RENAME COLUMN owner_bot_id TO other')
+    assert.deepEqual(await both(await restarted(t)), [[true, 0], [true, 0]])
+  })
+
+  test('open items without a row are counted, by their bot: private ones, and those nobody can say anything of; ignored ones are not', async () => {
+    const t = await make()
+    t.db.chat(s1, space(1))
+    t.db.dispatch('ctx-1', { session: s1, creator: s2, workspace: space(1), out: at(8), back: at(9) })
+    t.db.dispatch('ctx-5', { session: s4, creator: s2, workspace: space(5), out: at(8), back: at(9) })
+    t.db.botItem(1, botId(1), 'open', [[at(9), 'needs_you']], ['ctx-1'])
+    t.db.botItem(2, botId(1), 'secret-one', [[at(9), 'needs_you']], ['ctx-5'])
+    // Of one of its three pieces of work Orca has no record any more.
+    t.db.botItem(3, botId(1), 'forgotten', [[at(6), 'needs_you']], ['ctx-1', 'ctx-gone'])
+    t.db.botItem(4, botId(2), 'forgotten too', [[at(6), 'needs_you']], ['ctx-gone'])
+    // Nothing at all of a bot that is only for private projects.
+    t.db.botItem(5, botId(4), 'secret-two', [[at(6), 'needs_you']])
+    t.db.botItem(6, botId(1), 'secret-over', [[at(6), 'needs_you'], [at(7), 'working']], ['ctx-5'])
+    await t.look()
+    const { waiting } = await t.day()
+    assert.deepEqual([waiting.items.map(({ item }) => item), waiting.withheld], [[1], [{ bot: botId(1), private: 1, unknown: 1 }, { bot: botId(2), private: 0, unknown: 1 }]])
+    assert.ok(!/secret-(one|two|over)|forgotten/.test(JSON.stringify(await t.day())))
+    // Only of now, and never in a file.
+    assert.equal((await t.day('2026-12-23')).waiting.withheld, undefined)
+    assert.ok(!(await t.lines()).some((line) => line.kind === 'wait' && line.item !== 1))
+    const ignored = await t.timeline.day(DAY, t.map.known(), new Map([[2, at(9)], [3, at(5)]]))
+    assert.deepEqual(ignored.waiting.withheld, [{ bot: botId(1), private: 0, unknown: 1 }, { bot: botId(2), private: 0, unknown: 1 }])
+    t.db.run('items', 'ALTER TABLE items RENAME COLUMN owner_bot_id TO other')
+    await t.look()
+    assert.equal((await t.day()).waiting.withheld, undefined)
+  })
+
+  test('Orca counts more than its records say: the rest is counted too, but not for what ended or began around the count', async () => {
+    const t = await make()
+    const withCount = (time: number, count: number) => t.timeline.day(DAY, { ...t.map.known(), counted: { at: time, by: new Map([[botId(1), count], [botId(4), 9]]) } }).then(({ waiting }) => waiting.withheld)
+    t.db.botItem(1, botId(1), 'x', [[at(9), 'needs_you']])
+    await t.look()
+    assert.deepEqual(await withCount(t.clock.now, 1), [])
+    assert.deepEqual(await withCount(t.clock.now, 3), [{ bot: botId(1), private: 0, unknown: 2 }])
+    // The count is older than the answer.
+    const counted = t.clock.now
+    t.db.run('items', `INSERT INTO item_events (item_uid, kind, data, created_at) VALUES ('uid-1', 'status', ?, ?)`, JSON.stringify({ to: 'working' }), counted + 2_000)
+    await t.look()
+    assert.deepEqual(await withCount(counted, 1), [])
+    // Newer than what the records were read for: it says nothing yet, and what it said before stands.
+    assert.deepEqual(await withCount(t.clock.now + 5_000, 4), [])
+  })
+
+  test('whose work it is counts over all days: the latest hand-out before it decides', async () => {
+    const t = await make({ now: at(16) })
+    for (const [session, home] of [[s2, HOME], [s3, 'folder:other-home']] as const) t.db.chat(session, home)
+    const known = t.map.known
+    t.map.known = () => ({ ...known(), placeOf: (workspace) => (workspace === 'folder:other-home' ? { project: null, bot: botId(2) } : known().placeOf(workspace)) })
+    const job = (id: string, session: string, by: string, hour: number) => t.db.dispatch(id, { session, creator: by, workspace: space(2), out: at(hour), back: at(hour + 1) })
+    t.db.chat(s1, space(2))
+    t.db.chat(s4, space(2))
+    // Handed out yesterday, and it goes on today without another hand-out.
+    job('a', s1, s2, -15)
+    // Yesterday for one bot, today first still for that one, and then for another.
+    job('b', s4, s2, -15)
+    job('c', s4, s3, 12)
+    for (const session of [s1, s4]) for (const hour of [-15, 9, 13]) t.db.turn(session, { start: at(hour), end: at(hour + 1) })
+    await t.look()
+    const byBot = async (day?: string) => Object.fromEntries((await t.day(day)).bots.map(({ id, work }) => [id === botId(1) ? 'one' : id === botId(2) ? 'two' : 'nobody', work / M]))
+    assert.deepEqual([await byBot('2026-12-23'), await byBot()], [{ one: 60 }, { one: 120, two: 60 }])
+    const split = (await t.day()).sessions.filter(({ key }) => key === s4)
+    assert.deepEqual(split.map(({ bot, earlier, pieces, dispatches }) => [bot, earlier ?? false, pieces.length, dispatches.length]), [[botId(1), true, 1, 0], [botId(2), false, 1, 1]])
+  })
+
+  /** What each bot has of this day, in minutes. */
+  const byBot = async (t: Awaited<ReturnType<typeof make>>, day?: string) => Object.fromEntries((await t.day(day)).bots.filter(({ work }) => work > 0).map(({ id, work }) => [id === botId(1) ? 'one' : id === null ? 'nobody' : 'other', work / M]))
+
+  test('the chat of the bot that handed it out is gone: the files still say whose it is, on its day, the next, after a restart, and in the sum', async () => {
+    const t = await make({ now: at(12) })
+    t.timeline.configure({ import: null, days: 7 })
+    t.db.chat(s2, HOME)
+    t.db.chat(s1, space(2))
+    t.db.chat(s4, space(2))
+    t.db.dispatch('a', { session: s1, creator: s2, workspace: space(2), out: at(8), back: at(8, 39) })
+    t.db.dispatch('b', { session: s4, creator: s2, workspace: space(2), out: at(8), back: at(8, 10) })
+    t.db.turn(s1, { start: at(8), end: at(8, 39) })
+    await t.look()
+    assert.deepEqual(await byBot(t), { one: 39 })
+    t.db.forget(s2)
+    await t.look()
+    assert.deepEqual(await byBot(t), { one: 39 })
+    // The next day it goes on without another hand-out: the file of the day before says who it was.
+    const next = '2026-12-25'
+    t.db.turn(s4, { start: at(33), end: at(33, 20) })
+    await t.look(24 * 60 * M)
+    assert.deepEqual(await byBot(t, next), { one: 20 })
+    const again = await restarted(t)
+    assert.deepEqual([await byBot(again), await byBot(again, next)], [{ one: 39 }, { one: 20 }])
+    // Its days are summed up while the plugin runs: what is written then is for good.
+    again.timeline.configure({ import: null, days: 7 })
+    for (let n = 0; n < 9; n++) await again.look(24 * 60 * M)
+    const sums = async (day: string) => (await again.lines(day)).flatMap((line) => (line.kind === 'sum' ? [[line.bot, line.work / M]] : []))
+    assert.deepEqual([await sums(DAY), await sums(next)], [[[botId(1), 39]], [[botId(1), 20]]])
+  })
+
+  test('summed up with the first look after a restart: the files say who handed it out the day before', async () => {
+    const t = await make({ now: at(12) })
+    t.db.chat(s2, HOME)
+    t.db.chat(s1, space(2))
+    t.db.dispatch('a', { session: s1, creator: s2, workspace: space(2), out: at(8), back: at(8, 10) })
+    await t.look()
+    t.db.turn(s1, { start: at(33), end: at(33, 20) })
+    for (let n = 0; n < 8; n++) await t.look(24 * 60 * M)
+    await t.timeline.stop()
+    const again = await make({ orca: t.db, folder: t.folder, now: t.clock.now + 24 * 60 * M })
+    again.timeline.configure({ import: null, days: 7 })
+    await again.look()
+    assert.deepEqual((await again.lines('2026-12-25')).flatMap((line) => (line.kind === 'sum' ? [[line.bot, line.work / M]] : [])), [[botId(1), 20]])
+  })
+
+  for (const isGone of [false, true]) {
+    test(`two days summed up on two mornings, with a restart between, by the bot of the first one: its chat is ${isGone ? 'gone' : 'there'}`, async () => {
+      const next = '2026-12-25'
+      const sums = async (t: Awaited<ReturnType<typeof make>>, day: string) => (await t.lines(day)).flatMap((line) => (line.kind === 'sum' ? [[line.bot, line.work / M]] : []))
+      // Restarted on that very morning, and three days before it: the first one is not summed up then.
+      for (const restart of [8, 5]) {
+        let t = await make({ now: at(12) })
+        t.timeline.configure({ import: null, days: 7 })
+        t.db.chat(s2, HOME)
+        t.db.chat(s1, space(2))
+        t.db.chat(s4, space(2))
+        t.db.dispatch('a', { session: s1, creator: s2, workspace: space(2), out: at(8), back: at(8, 39) })
+        // Another one of the same session before it, and one of a session that has nothing to do later.
+        t.db.dispatch('b', { session: s1, creator: s3, workspace: space(2), out: at(7), back: at(7, 10) })
+        t.db.dispatch('c', { session: s4, creator: s2, workspace: space(2), out: at(9), back: at(9, 10) })
+        t.db.turn(s1, { start: at(8), end: at(8, 39) })
+        await t.look()
+        t.db.turn(s1, { start: at(33), end: at(33, 20) })
+        await t.look(24 * 60 * M)
+        if (isGone) t.db.forget(s2)
+        for (let day = 2; day <= 9; day++) {
+          if (day === restart + 1) {
+            await t.timeline.stop()
+            const again = await make({ orca: t.db, folder: t.folder, now: t.clock.now })
+            again.timeline.configure({ import: null, days: 7 })
+            t = again
+          }
+          await t.look(24 * 60 * M)
+          if (day === 8) {
+            assert.deepEqual([await sums(t, DAY), await sums(t, next)], [[[botId(1), 39]], []])
+            // Only the last hand-out of a session with work goes on, and it is nothing that this day shows.
+            assert.deepEqual((await t.lines(next)).flatMap((line) => (line.kind === 'dispatch' ? [line.id] : [])), ['a'])
+            assert.deepEqual((await t.day(next)).sessions.map(({ bot, dispatches }) => [bot, dispatches.length]), [[botId(1), 0]])
+          }
+        }
+        assert.deepEqual([await sums(t, DAY), await sums(t, next)], [[[botId(1), 39]], [[botId(1), 20]]], `restart ${restart}`)
+      }
+    })
+  }
+
+  test('nothing is summed up before Orca was read, which can know more of who handed work out', async () => {
+    const t = await make({ now: at(12) })
+    t.db.chat(s2, HOME)
+    t.db.chat(s1, space(2))
+    // While it was written down nobody could say whose chat this was.
+    const { known } = t.map
+    t.map.known = () => ({ ...known(), placeOf: (workspace) => (workspace === HOME ? null : known().placeOf(workspace)) })
+    t.db.dispatch('a', { session: s1, creator: s2, workspace: space(2), out: at(8), back: at(8, 39) })
+    t.db.turn(s1, { start: at(8), end: at(8, 39) })
+    for (let n = 0; n < 8; n++) await t.look(24 * 60 * M)
+    assert.deepEqual((await t.lines('2026-12-25')).filter(({ kind }) => kind !== 'read'), [])
+    await t.timeline.stop()
+    const sums = async (one: typeof t) => (await one.lines()).flatMap((line) => (line.kind === 'sum' ? [[line.bot, line.work / M]] : []))
+    // Orca cannot be read at first.
+    const real = (await loadSqlite())!
+    let isShut = true
+    const again = await make({ orca: t.db, folder: t.folder, now: t.clock.now, sqlite: async () => ({
+      DatabaseSync: class extends real.DatabaseSync {
+        constructor(path: string | URL, options?: { readOnly?: boolean }) {
+          if (isShut && !String(path).includes('.lock')) throw new Error('database is locked')
+          super(path, options ?? {})
+        }
+      }
+    }) })
+    again.timeline.configure({ import: null, days: 7 })
+    await again.look()
+    assert.deepEqual([await sums(again), again.logs.every((code) => code.startsWith('timeline-not-read')), again.logs.length > 0], [[], true, true])
+    isShut = false
+    await again.look()
+    await again.look(5 * M)
+    assert.deepEqual(await sums(again), [[botId(1), 39]])
+  })
+
+  test('a bot that became private is in no sum either, though Orca still says that it handed the work out', async () => {
+    const t = await make({ now: at(12) })
+    t.timeline.configure({ import: null, days: 7 })
+    t.db.chat(s2, HOME)
+    t.db.chat(s1, space(2))
+    t.db.dispatch('a', { session: s1, creator: s2, workspace: space(2), out: at(8), back: at(8, 39) })
+    t.db.turn(s1, { start: at(8), end: at(8, 39) })
+    await t.look()
+    t.map.lockedBots.set(botId(1), 'bot 1')
+    await t.timeline.setLocked(t.map.known(), [])
+    for (let n = 0; n < 10; n++) await t.look(24 * 60 * M)
+    assert.deepEqual((await t.lines()).flatMap((line) => (line.kind === 'sum' ? [[line.bot, line.work / M]] : [])), [[null, 39]])
+    assert.ok(!(await readFile(join(t.folder, `${DAY}.jsonl`), 'utf8')).includes(botId(1)))
+  })
+
+  test('the bot that handed it out is only for private projects by now: nobody, though the file named it', async () => {
+    for (const isGone of [false, true]) {
+      const t = await make({ now: at(12) })
+      t.db.chat(s2, HOME)
+      t.db.chat(s1, space(2))
+      t.db.dispatch('a', { session: s1, creator: s2, workspace: space(2), out: at(8), back: at(8, 39) })
+      t.db.turn(s1, { start: at(8), end: at(8, 39) })
+      await t.look()
+      assert.deepEqual(await byBot(t), { one: 39 })
+      if (isGone) t.db.forget(s2)
+      t.map.lockedBots.set(botId(1), 'bot 1')
+      // At once, and after the files were tidied.
+      assert.deepEqual(await byBot(t), { nobody: 39 })
+      await t.timeline.setLocked(t.map.known(), [])
+      await t.look()
+      assert.deepEqual(await byBot(t), { nobody: 39 })
+      assert.ok(!JSON.stringify((await t.day()).sessions).includes(botId(1)))
+    }
+  })
+
+  test('a hand-out that was seen before Orca wrote down who got it counts from then on, on later days and after a restart', async () => {
+    const t = await make({ now: at(12) })
+    t.db.chat(s2, HOME)
+    t.db.chat(s1, space(2))
+    t.db.dispatch('a', { session: null, creator: s2, workspace: space(2), out: at(11, 50) })
+    await t.look()
+    t.db.dispatch('a', { session: s1, creator: s2, workspace: space(2), out: at(11, 50), back: at(12, 30) })
+    t.db.turn(s1, { start: at(12), end: at(12, 29) })
+    await t.look(40 * M)
+    assert.deepEqual(await byBot(t), { one: 29 })
+    t.db.turn(s1, { start: at(33), end: at(33, 20) })
+    await t.look(24 * 60 * M)
+    const next = '2026-12-25'
+    assert.deepEqual(await byBot(t, next), { one: 20 })
+    // Orca says another session got it: it is not the first one's any more.
+    t.db.chat(s4, space(2))
+    t.db.dispatch('a', { session: s4, creator: s2, workspace: space(2), out: at(11, 50), back: at(12, 30) })
+    t.db.turn(s4, { start: at(34), end: at(34, 10) })
+    await t.look()
+    assert.equal((await t.day(next)).sessions.find(({ key }) => key === s4)!.bot, botId(1))
+    assert.deepEqual([await byBot(t, next), await byBot(await restarted(t), next)], [{ nobody: 20, one: 10 }, { nobody: 20, one: 10 }])
+  })
+
+  describe('whether other items may have waited than are listed: one word for all bots, of any day', () => {
+    const before = '2026-12-23'
+    const unsure = async (t: Awaited<ReturnType<typeof make>>, day?: string) => (await t.day(day)).waiting.unsure
+    const open = async () => {
+      const t = await make()
+      t.map.locked.clear()
+      t.map.lockedBots.clear()
+      t.db.botItem(1, botId(1), 'x', [[at(9), 'needs_you']])
+      await t.look()
+      assert.deepEqual([await unsure(t), await unsure(t, before)], [undefined, undefined])
+      return t
+    }
+    test('with any private project, and never who works in it', async () => {
+      const t = await open()
+      t.map.near = new Map([[SECRET, new Set([botId(3)])]])
+      t.map.locked.set(SECRET, 'a private one')
+      for (const day of [undefined, before]) {
+        const said = await t.day(day)
+        assert.equal(said.waiting.unsure, true)
+        assert.ok(!JSON.stringify(said).includes(botId(3)))
+      }
+    })
+    test('with one that cannot be shown now; when it is answered, still on the days it waited', async () => {
+      const t = await open()
+      t.db.botItem(2, botId(2), 'x', [[at(-8), 'needs_you']], ['ctx-gone'])
+      await t.look()
+      assert.deepEqual([await unsure(t), await unsure(t, before), await unsure(t, '2026-12-20')], [true, true, true])
+      t.db.botItem(2, botId(2), 'x', [[at(-8), 'needs_you'], [at(-1), 'in_progress', 'owner']], ['ctx-gone'])
+      await t.look()
+      const again = await restarted(t)
+      for (const one of [t, again]) assert.deepEqual([await unsure(one), await unsure(one, before), await unsure(one, '2026-12-22')], [undefined, true, undefined])
+    })
+    test('with one that was about a session which was private then, also when no project is private any more', async () => {
+      const t = await make()
+      t.map.locked.clear()
+      t.map.lockedBots.clear()
+      t.map.secretSessions = () => [hashOf(s1)]
+      t.db.chat(s1, space(1))
+      t.db.dispatch('ctx-1', { session: s1, creator: s2, workspace: space(1), out: at(-9), back: at(-7) })
+      t.db.botItem(1, botId(1), 'x', [[at(-8), 'needs_you'], [at(-1), 'in_progress', 'owner']], ['ctx-1'])
+      await t.look()
+      assert.deepEqual([await unsure(t), await unsure(t, before), (await t.day(before)).waiting.items], [undefined, true, []])
+    })
+    test('with one that is listed without its title', async () => {
+      const t = await open()
+      t.db.botItem(2, botId(3), 'x', [[at(-8), 'needs_you'], [at(-1), 'in_progress', 'owner']])
+      await t.look()
+      assert.deepEqual([(await t.day(before)).waiting.items.map(({ title }) => title), await unsure(t, before), await unsure(t)], [[null], true, undefined])
+    })
+    test('with one that Orca counts and nobody can find', async () => {
+      const t = await open()
+      const known = t.map.known
+      t.map.known = () => ({ ...known(), counted: { at: t.clock.now, by: new Map([[botId(1), 2]]) } })
+      await t.look()
+      assert.deepEqual([await unsure(t), await unsure(t, before)], [true, true])
+    })
+  })
+
+  test('a session of a bot that is only for private projects is nobody’s, whoever handed it work', async () => {
+    const t = await make({ now: at(12) })
+    t.db.chat(s2, HOME)
+    t.db.chat(s1, space(2))
+    t.db.dispatch('ctx-1', { session: s1, creator: s2, workspace: space(2), out: at(9), back: at(10) })
+    t.db.turn(s1, { start: at(9), end: at(10) })
+    await t.look()
+    const owner = async () => (await t.day()).sessions.map(({ bot }) => bot)
+    assert.deepEqual(await owner(), [botId(1)])
+    t.map.sessions.set(s1, { name: 'x', agent: 'claude', bot: botId(4) })
+    assert.deepEqual(await owner(), [null])
+  })
+
+  test('a day is built once while nothing new is found and the minute is the same', async () => {
+    const t = await make()
+    t.db.chat(s1, space(1))
+    t.db.turn(s1, { start: at(9), end: at(10) })
+    t.db.botItem(1, botId(1), 'first', [[at(9), 'needs_you']])
+    await t.look()
+    const go = (ms: number) => ((t.clock.now += ms), (t.clock.up += ms))
+    const first = await t.day()
+    go(11_000)
+    assert.equal(await t.day(), first)
+    const isNew = async (say: string, change: () => unknown, test: (day: TimelineDay) => boolean) => {
+      const before = await t.day()
+      await change()
+      // Time enough for another look, and the clock still says the same minute.
+      t.clock.up += 11_000
+      const now = await t.day()
+      assert.ok(now !== before && test(now), say)
+    }
+    t.clock.now = at(12, 5)
+    await isNew('a turn', () => t.db.turn(s1, { start: at(11), end: at(12) }), ({ all }) => all.work === 120 * M)
+    await isNew('one that began', () => t.db.turn(s1, { start: at(12, 4), end: null }), ({ sessions }) => sessions[0]!.pieces.at(-1)!.running === true)
+    await isNew('a title', () => t.db.run('items', "UPDATE items SET title = 'other'"), ({ waiting }) => waiting.items[0]!.title === 'other')
+    await isNew('a wait', () => t.db.botItem(2, botId(1), 'y', [[at(12, 4), 'needs_you']]), ({ waiting }) => waiting.items.length === 2)
+    await isNew('a link', () => (t.db.dispatch('c1', { session: s1, creator: s2, workspace: space(1), out: at(9), back: at(10) }), t.db.run('items', "INSERT INTO item_links VALUES ('uid-2', 'dispatch', 'c1')")), ({ waiting }) => waiting.items[1]!.links?.length === 1)
+    await isNew('a name', () => t.map.sessions.set(s1, { name: 'new name', agent: 'claude', bot: botId(1) }), ({ sessions }) => sessions[0]!.name === 'new name')
+    const ignored = await t.timeline.day(DAY, t.map.known(), new Map([[1, at(9)]]))
+    assert.equal(ignored.waiting.items[0]!.ignored, at(9))
+    t.map.lockedBots.set(botId(1), 'bot 1')
+    await t.timeline.setLocked(t.map.known(), [])
+    assert.deepEqual((await t.day()).waiting.items, [])
+    // The next minute has another now.
+    const last = await t.day()
+    go(60_000)
+    assert.notEqual(await t.day(), last)
+  })
+
+  test('when the last turn of each session ended, for those in Orca now, and only for today', async () => {
+    const t = await make({ now: at(12) })
+    t.db.chat(s1, space(1))
+    t.db.turn(s1, { start: at(-60), end: at(-59) })
+    t.db.turn(s1, { start: at(-30), end: at(-29) })
+    t.db.chat(s2, space(5))
+    t.db.turn(s2, { start: at(9), end: at(10) })
+    t.map.sessions.set(s1, { name: 'a', agent: 'claude', bot: null })
+    await t.look()
+    assert.deepEqual((await t.day()).ended, { [s1]: at(-29) })
+    assert.equal((await t.day('2026-12-23')).ended, undefined)
+  })
+
   describe('an item without work to go by, of a bot that has, or had, something in a private project', () => {
     const titleOf = async (t: Awaited<ReturnType<typeof make>>) => (await t.day()).waiting.items.map(({ item, title }) => [item, title])
     const make1 = async () => {
@@ -408,7 +874,7 @@ describe('work handed out, and what waits', () => {
       assert.deepEqual((await titleOf(t))[0], [1, null])
     })
   })
-  test('the titles of a day that is over are read once, those of today every time', async () => {
+  test('the titles of a day that is over are read once, those of today with every look', async () => {
     const t = await make()
     const past = '2026-12-23'
     t.db.botItem(1, botId(1), 'first', [[at(-19), 'needs_you']])
@@ -421,6 +887,8 @@ describe('work handed out, and what waits', () => {
     t.db.run('items', 'ALTER TABLE elsewhere RENAME TO items')
     assert.deepEqual(await titleOn(past), ['first'])
     rename('second')
+    t.clock.now += 11_000
+    t.clock.up += 11_000
     assert.deepEqual([await titleOn(past), await titleOn()], [['first'], ['second']])
     // What today has read is newer.
     assert.deepEqual(await titleOn(past), ['second'])

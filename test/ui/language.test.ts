@@ -309,10 +309,10 @@ describe('the words themselves', () => {
     assert.equal(en.titleLoose(2, 3, true), '3 sessions with no bot, in 2 projects')
     assert.equal(en.titleAll(1, 2, 0), '1 bot, 2 projects')
     assert.deepEqual([1, 3].map((n) => en.decide(n)), ['1 item for you', '3 items for you'])
-    assert.deepEqual([en.waiting(2), en.waitingAll(2), en.time.waitsNow(2)], ['2 for you', '2 for you', '2 for you'])
+    assert.deepEqual([en.waiting(2), en.waitingAll(2), en.glance.forYou(2)], ['2 for you', '2 for you', '2 for you'])
     // In Orca an item that is "Waiting" waits for something else, such as a review.
-    for (const { decide, waiting, waitingAll, time } of [en, zh]) {
-      const said = [decide(2), waiting(2), waitingAll(2), time.waits, time.waitsNow(2), time.waitsMost(2), time.waitsSay(2, 3), time.sideWaits(2, '3 h'), time.waitList, time.since('9:00', '3 h', true), time.since('9:00', '3 h', false), time.sources.items]
+    for (const { decide, waiting, waitingAll, glance, time } of [en, zh]) {
+      const said = [decide(2), waiting(2), waitingAll(2), glance.forYou(2), glance.nothing, glance.moreItems(2), time.keyItem, time.onlyCount('2'), glance.onlyPrivate(1, true), glance.cannotShow(1, true), time.closedByYou(1), time.itemsUnread(2), time.since('9:00', '3 h', true), time.since('9:00', '3 h', false), time.sources.items]
       assert.ok(!said.some((each) => /wait|等待/i.test(each)), said.join('; '))
     }
     setAtLeast(true)
@@ -337,7 +337,7 @@ describe('the words themselves', () => {
   })
   test('times', () => {
     const at = new Date(2027, 0, 5, 9, 4)
-    assert.deepEqual([en.readAt(at), zh.readAt(at)], ['Data from Jan 5, 09:04', '1 月 5 日 09:04 的数据'])
+    assert.deepEqual([en.readAt(at), zh.readAt(at)], ['Data from 5 Jan, 09:04', '1 月 5 日 09:04 的数据'])
     assert.deepEqual([0.5, 1, 47.9, 48].map((hours) => en.ago(hours)), ['just now', '1 h ago', '47 h ago', '2 days ago'])
     assert.deepEqual([en.old(0), en.old(5), zh.old(5)], ['Data from 1 min ago', 'Data from 5 min ago', '5 分钟前的数据'])
   })

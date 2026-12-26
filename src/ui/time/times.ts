@@ -4,16 +4,18 @@ import type { Span, TimelineDay } from '../../protocol.ts'
 import type { Snapshot } from '../../types.ts'
 import type { Ctx, Drawing } from '../drawing.ts'
 import type { Graph, Surface } from '../graph.ts'
-import { esc } from '../parts.ts'
+import { esc, SAME_PRESS } from '../parts.ts'
 import { words } from '../words.ts'
 import { drawAll } from './all.ts'
 import { KEY_MOVE, KEY_ZOOM, moved, straight, zoomed, type Axis } from './axis.ts'
 import { drawBot } from './bot.ts'
 import { dayName, dayOf, hm, moveDay, NEAR, RANGES, windowName, type Range } from './clock.ts'
-import { around, type Opened, type Paint, type TimeCtx } from './pieces.ts'
+import { around, type Paint, type TimeCtx } from './pieces.ts'
+import { sentence } from './queue.ts'
 import { drawSession, extentOf, findSession } from './session.ts'
 import { avatar, Sheet } from './sheet.ts'
-import { idOf, join, rowsOf, secretBots, show, within, type Shown, type Zoom } from './shown.ts'
+import { idOf, join, rowsOf, secretBots, show, within, type Shown, type Zoom, waitsNow, workOf } from './shown.ts'
+import { LOOSE } from '../parts.ts'
 import { drawSide } from './side.ts'
 import { drawSums } from './sums.ts'
 import { createTip } from './tip.ts'
@@ -33,8 +35,10 @@ export interface TimesHost {
   focus(key: string | undefined, isSeen?: boolean): void
   /** Goes to a chat or a session in Orca. */
   open(kind: 'bot' | 'session', key: string): void
-  /** One line at the bottom of the page. */
-  say(text: () => string): void
+  /** Closes the lists that are open in the drawing. `false`: none was. */
+  fold(): boolean
+  /** One line at the bottom of the page. `undo`: with a button that takes it back. */
+  say(text: () => string, undo?: () => void): void
   /** For screen readers only. */
   speak(text: string): void
   canChange: boolean
@@ -62,7 +66,9 @@ export interface Times {
   /** What the drawing depends on, apart from the snapshot. */
   key(): string
   /** The title and the bars of the header. `false`: nothing is drawn yet. */
-  head(parts: { title: HTMLElement; sub: HTMLElement; crumbs: HTMLElement; news: HTMLElement; bar: HTMLElement }): void
+  head(parts: { title: HTMLElement; sub: HTMLElement; crumbs: HTMLElement; news: HTMLElement; bar: HTMLElement; who: HTMLElement }): void
+  /** A press beside the lists of the header, or the focus elsewhere: they close. */
+  close(): void
   /** Whether that press was meant for it. */
   press(button: HTMLElement): boolean
   escape(): boolean
@@ -103,8 +109,9 @@ export function createTimes(host: TimesHost): Times {
   let zoom: Zoom | null = null
   let session: string | null = null
   let trail: Step[] = []
-  const opened: Opened = { waits: false, waitsAll: false }
   let news = false
+  /** The list of the bots to change to. */
+  let picking = false
   /** Bots whose page was opened here: one that is gone from Orca stays on screen on a day it did nothing. */
   const visited = new Set<string>()
 
@@ -165,6 +172,7 @@ export function createTimes(host: TimesHost): Times {
         const before = data
         data = second ? join(first, second) : first
         // Another range of these days may have been pressed meanwhile: it needs no other answer.
+        const was = [stamp, seen, zoom, session, hasFailed] as const
         ;[seen, answered] = [wanted(wish).join() === days.join() ? wish : look, key]
         hasFailed = false
         const { from } = data
@@ -179,7 +187,8 @@ export function createTimes(host: TimesHost): Times {
         // A day that is over only changes when something in it does.
         const { now: at, ...rest } = data
         stamp = JSON.stringify([rest, at < data.to ? at : 0])
-        host.draw()
+        // The worker found nothing new, and it is the same minute: the picture is the same.
+        if ([stamp, seen, zoom, session, hasFailed].some((one, i) => one !== was[i])) host.draw()
       },
       () => {
         if (mine !== isAsking) return
@@ -210,7 +219,7 @@ export function createTimes(host: TimesHost): Times {
     if (zoom) zoom.rows = [Math.min(zoom.rows[0], zoom.a), Math.max(zoom.rows[1], zoom.b)]
     shown = show({ day: data, snapshot, graph, old: old !== null, range: data.detail === 'sums' ? 'day' : seen.range, zoom, bot })
     sheet.begin(Math.max(260, root.clientWidth))
-    const paint: Paint = { sheet, ctx, shown, opened, canChange: host.canChange, isNarrow: sheet.W < NARROW }
+    const paint: Paint = { sheet, ctx, shown, canChange: host.canChange, isNarrow: sheet.W < NARROW }
     last.paint = paint
     const scrolled = held ?? scrolls()
     held = null
@@ -229,14 +238,26 @@ export function createTimes(host: TimesHost): Times {
     ctx.enter = false
   }
 
-  /** How far the sidebar and the open list are scrolled: a drawing takes them out of the page and in again. */
-  const scrolls = () => ({ root: sheet.root.scrollTop, list: sheet.root.querySelector('.list')?.scrollTop ?? 0 })
-  let held: ReturnType<typeof scrolls> | null = null
-  function scrollTo({ root, list }: ReturnType<typeof scrolls>): void {
-    sheet.root.scrollTop = root
-    const open = sheet.root.querySelector('.list')
-    if (open) open.scrollTop = list
+  /** How far the sidebar is scrolled: a drawing takes it out of the page and in again. */
+  const scrolls = () => sheet.root.scrollTop
+  let held: number | null = null
+  const scrollTo = (top: number) => void (sheet.root.scrollTop = top)
+
+  /** An item and the sessions of its work belong together: pointing at one of them shows the others. */
+  function link(event: Event): void {
+    const on = event.type === 'pointerover' || event.type === 'focusin' ? (event.target as Element).closest<HTMLElement>('[data-link]')?.dataset.link?.split(' ') : undefined
+    for (const one of Array.from(sheet.root.querySelectorAll<HTMLElement>('[data-link]'))) one.classList.toggle('linked', on !== undefined && one.dataset.link!.split(' ').some((item) => on.includes(item)))
   }
+  document.addEventListener('focusin', ({ target }) => {
+    if ((news || picking) && target instanceof Element && target !== document.body && !target.closest('.tl-who,.tl-news')) close()
+  })
+  // Out of the page altogether no other element gets it.
+  document.addEventListener('keydown', ({ key }) => {
+    if (key === 'Tab' && (news || picking)) setTimeout(() => {
+      if (!document.activeElement?.closest('.tl-who,.tl-news')) close()
+    })
+  })
+  for (const type of ['pointerover', 'pointerleave', 'focusin', 'focusout']) sheet.root.addEventListener(type, link)
 
   const isEmpty = (one: TimelineDay) => one.first === null && !one.sessions.length && !one.sums.length && !one.private.length
   const state = (title: string, hint: string) => `<div class="ov-state"><h2>${title}</h2><p>${hint}</p></div>`
@@ -364,12 +385,13 @@ export function createTimes(host: TimesHost): Times {
   const focused = () => (document.activeElement instanceof HTMLElement ? document.activeElement.dataset.key : undefined)
   function forward(next: { bot?: string | null; zoom?: Zoom | null; session?: string | null }): void {
     trail.push(place(focused()))
-    news = opened.waits = false
+    news = picking = false
     if (next.zoom !== undefined) zoom = next.zoom
     if (next.bot) visited.add(next.bot)
     session = next.session ?? null
     host.go(next.bot === undefined ? {} : { surface: 'one', bot: next.bot })
-    host.focus('tl-up')
+    // Up one level, or where another bot is chosen.
+    host.focus(session || zoom ? 'tl-up' : 'tl-pick')
     tellWhere()
   }
   function backTo(step: Step): void {
@@ -391,7 +413,7 @@ export function createTimes(host: TimesHost): Times {
   function reset(): void {
     zoom = session = null
     trail = []
-    news = opened.waits = opened.waitsAll = false
+    news = picking = false
     tip.hide()
   }
 
@@ -402,10 +424,19 @@ export function createTimes(host: TimesHost): Times {
   }
   const isFirst = () => data === null || (data.first === null ? true : data.day <= data.first)
 
+  function close(): void {
+    if (!news && !picking) return
+    news = picking = false
+    host.draw()
+  }
   function press(button: HTMLElement): boolean {
     const verb = button.dataset.tl
     if (news && verb !== 'news' && !button.closest('.tl-pop')) {
       news = false
+      host.draw()
+    }
+    if (picking && verb !== 'pick' && !button.closest('.tl-pop')) {
+      picking = false
       host.draw()
     }
     if (verb === undefined) return false
@@ -429,13 +460,13 @@ export function createTimes(host: TimesHost): Times {
     } else if (what === 'bot') forward({ bot: value || null })
     else if (what === 'session') openSession(value)
     else if (what === 'up') up(value)
-    else if (what === 'waits') {
-      opened.waits = !opened.waits
-      opened.waitsAll = false
+    else if (what === 'pick') {
+      picking = !picking
       host.draw()
-    } else if (what === 'waitsall') {
-      opened.waitsAll = true
-      host.draw()
+    } else if (what === 'all') {
+      picking = false
+      up('all')
+      host.focus('tl-pick')
     } else if (what === 'ignore' || what === 'restore') ignore(Number(rest[0]), Number(rest[1]), what === 'ignore')
     else if (what === 'news') {
       const list = unread()
@@ -464,11 +495,15 @@ export function createTimes(host: TimesHost): Times {
     trail = []
     backTo(to === 'all' ? { surface: 'all', bot, zoom: null, session: null, focus: undefined } : { surface: 'one', bot, zoom: null, session: null, focus: undefined })
   }
-  const rowsInList = () => Array.from(sheet.root.querySelectorAll<HTMLElement>('.list [data-key^="w-"]'))
+  let ignoredAt = -Infinity
+  const rowsInList = () => Array.from(sheet.root.querySelectorAll<HTMLElement>('[data-key^="w-"]'))
   /** Shown at once; the worker keeps it, and its next answer says the same. */
   function ignore(item: number, since: number, on: boolean): void {
-    if (!data) return
+    // The next one has moved to where this one was: a second press of a double one is not for it.
+    if (!data || (on && Date.now() - ignoredAt < SAME_PRESS)) return
+    if (on) ignoredAt = Date.now()
     const before = data
+    const title = data.waiting.items.find((one) => one.item === item)?.title
     const mark = (one: TimelineDay['waiting']['items'][number]) => {
       if (one.item !== item) return one
       const { ignored: _old, ...rest } = one
@@ -476,11 +511,12 @@ export function createTimes(host: TimesHost): Times {
     }
     data = { ...data, waiting: { ...data.waiting, items: data.waiting.items.map(mark) } }
     const next = data
-    // The list goes on with the one that is in its place now.
+    // It goes on with the one that is in its place now.
     const place = rowsInList().findIndex((one) => one.dataset.key === `w-${item}`)
     host.draw()
     const rows = rowsInList()
-    host.focus((rows[Math.min(place, rows.length - 1)] ?? sheet.root.querySelector<HTMLElement>('.old'))?.dataset.key)
+    host.focus((rows[Math.min(place, rows.length - 1)] ?? sheet.root.querySelector<HTMLElement>('.tl-fold'))?.dataset.key)
+    if (on) host.say(() => words.time.ignoredOne(title ?? words.time.noTitle), () => ignore(item, since, false))
     host.ignore(item, since, on).catch(() => {
       if (data === next) data = before
       host.say(() => words.notSaved)
@@ -496,11 +532,48 @@ export function createTimes(host: TimesHost): Times {
     const secret = secretBots(snapshot)
     return snapshot.bots.filter((bot) => bot.unread === true && !secret.has(bot.id))
   }
+  /** Whose hours these are, and a press opens the list of the others, each with its own. */
+  function picker(): string {
+    const { surface, bot, graph, snapshot } = host.now()
+    const ctx = last?.ctx
+    if (!ctx || !shown || !data) return ''
+    const T = words.time
+    const day = shown
+    const all = ctx.theme.icon('bot', { size: 27 })
+    const isOne = surface === 'one'
+    const name = isOne ? day.botLabel(bot) : words.tabAll
+    const button = `<button class="tl-pick" data-tl="pick" data-key="tl-pick" aria-expanded="${picking}" aria-haspopup="true" title="${T.choose}"><span>${isOne ? avatar(ctx, name, 28) : all}</span><span class="n">${esc(name)}</span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5L6 7.5L9 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
+    if (!picking) return button
+    const names = [...ctx.D.order, ...(day.whole.some((work) => work.botId === null) || ctx.D.loose.length ? [LOOSE] : []), ...data.bots.map((one) => day.botLabel(one.id)).filter(day.isGone)]
+    const rows = [...new Set(names)]
+      .filter((one) => !day.isSecret(one))
+      .map((one) => ({ one, id: one === LOOSE ? null : (graph?.botId(one) ?? data!.bots.find(({ id }) => day.botLabel(id) === one)?.id ?? null) }))
+      .map((row) => ({ ...row, work: workOf(day.today.filter((one) => one.projectId !== null && one.botId === row.id)), wants: row.id === null || !isNow() ? 0 : data!.off.includes('items') ? (snapshot?.bots.find(({ id }) => id === row.id)?.needsYou ?? 0) : waitsNow(day, row.id) }))
+      // Whoever has something for the owner first: that is what one opens it for.
+      .sort((x, y) => y.wants - x.wants || y.work - x.work)
+    const row = (verb: string, key: string, picture: string, say: string, more: string, isHere: boolean, wants = 0) => `<button data-tl="${esc(verb)}" data-key="${esc(key)}" title="${esc(day.nameOf(say))}"${isHere ? ' aria-current="true"' : ''}><span>${picture}</span><span>${esc(say)}</span>${wants ? `<b>${esc(words.glance.forYou(wants))}</b>` : ''}<small>${more}</small></button>`
+    return `${button}<div class="tl-pop">${row('all', 'b-all', all, words.tabAll, T.len(workOf(day.today.filter((one) => one.projectId !== null))), !isOne)}${rows.map(({ one, id, work, wants }) => row(`bot:${id ?? ''}`, `b-${one}`, `${avatar(ctx, one, 28)}${ctx.isUnread(id) ? `<i class="tl-dot" title="${T.unreadDot}"></i>` : ''}`, one, work ? T.len(work) : T.none, isOne && one === name, wants)).join('')}</div>`
+  }
   const write = (element: HTMLElement, html: string) => {
     if (element.dataset.html !== html) element.innerHTML = element.dataset.html = html
   }
 
-  function titleOf(): string {
+  interface Title {
+    /** As HTML. */
+    html: string
+    sub?: string
+    isQuiet?: boolean
+  }
+  function titleOf(): Title {
+    const { surface, bot, snapshot, graph, old } = host.now()
+    const isOne = surface === 'one'
+    if (!data || !shown || data.detail === 'sums' || session !== null || (isOne && (bot === null || shown.isSecret(shown.botLabel(bot))))) return { html: esc(plainTitle()) }
+    const counts = (snapshot?.bots ?? []).filter((one) => !one.private && (!isOne || one.id === bot)).map(({ needsYou }) => needsYou)
+    const stops = old || !graph ? 0 : graph.D.ses.filter((one) => one.kind === 'stop' && (!isOne || (one.bot !== null && graph.botId(one.bot) === bot))).length
+    const count = counts.includes(null) ? '?' : counts.reduce<number>((sum, one) => sum + one!, 0)
+    return sentence(shown, { count, isRead: !data.off.includes('items'), stops }, isOne ? bot : undefined)
+  }
+  function plainTitle(): string {
     const T = words.time
     if (!data) return T.views.timeline
     if (!shown) return `${T.views.timeline}${words.comma}${dayName(data.from)}`
@@ -513,40 +586,36 @@ export function createTimes(host: TimesHost): Times {
     }
     if (surface === 'one' && shown.isSecret(shown.botLabel(bot))) return T.titleSecret(shown.botLabel(bot), shown.secrets.find(({ key }) => key === bot)?.sessions ?? null)
     const when = zoom ? '' : windowName(data, seen.range)
-    const isOne = surface === 'one'
-    const scope = isOne ? shown.scopeFor(bot) : shown.scope
+    const scope = shown.scopeFor(null)
     const view = shown.view
     // One with less than a minute has no row either.
-    const worked = rowsOf(within(shown.all.filter((work) => !isOne || work.botId === bot), view))
+    const worked = rowsOf(within(shown.all.filter((work) => work.botId === null), view))
     const projects = worked.filter(({ work }) => work >= 60_000).length || worked.length
-    const name = isOne ? shown.botLabel(bot) : ''
     const span = when || T.fromTo(hm(view[0]), hm(view[1]))
-    if (isOne && bot === null) return scope.work ? T.titleLoose(when, projects, T.len(scope.work)) : host.now().graph?.RAW.bots.length ? T.titleLooseNone(span) : T.titleNone(span)
-    if (!scope.work) return isOne ? T.titleBotNone(span, name) : T.titleNone(span)
-    return isOne ? T.titleBot(when, name, projects, T.len(scope.work)) : T.titleAll(when, projects, T.len(scope.work))
+    return scope.work ? T.titleLoose(when, projects, T.len(scope.work)) : host.now().graph?.RAW.bots.length ? T.titleLooseNone(span) : T.titleNone(span)
   }
 
-  function head({ title, sub, crumbs, news: place, bar }: Parameters<Times['head']>[0]): void {
+  function head({ title, sub, crumbs, news: place, bar, who }: Parameters<Times['head']>[0]): void {
     const T = words.time
     const { surface, bot, old } = host.now()
     const say = titleOf()
-    if (title.textContent !== say) title.textContent = say
-    onZoom = () => head({ title, sub, crumbs, news: place, bar })
+    write(title, say.html)
+    title.classList.toggle('quiet', say.isQuiet === true)
+    onZoom = () => head({ title, sub, crumbs, news: place, bar, who })
     // Its own data can be older than the snapshot.
     const age = data && isNow() ? Date.now() - data.now : 0
     const late = old ?? (hasFailed && age > 60_000 ? words.old(Math.floor(age / 60_000)) : null)
-    write(sub, late ? `<span class="ov-old">${late}</span>` : '')
+    write(sub, `${late ? `<span class="ov-old">${late}</span>` : ''}${say.sub ? `<span>${say.sub}</span>` : ''}`)
 
     const steps: string[] = []
     if (data && shown && !isEmpty(data)) {
       const own = session === null ? undefined : findSession(shown, session)
       const link = (to: string, name: string, isUp: boolean) => `<button class="link" data-tl="up:${to}"${isUp ? ' data-key="tl-up"' : ''}>${esc(name)}</button>`
       const deep = own !== undefined || zoom !== null
-      if (surface === 'one') steps.push(link('all', words.tabAll, !deep), deep ? link('bot', shown.botLabel(bot), true) : `<b>${esc(shown.botLabel(bot))}</b>`)
+      if (surface === 'one' && deep) steps.push(link('all', words.tabAll, false), link('bot', shown.botLabel(bot), true))
       else if (zoom) steps.push(link('all', words.tabAll, true))
       if (own) steps.push(`<b>${esc(own.name)}</b>`)
       else if (zoom) steps.push(`<b>${T.fromTo(hm(zoom.a), hm(zoom.b))}</b>`)
-      if (!steps.length && data.detail === 'full' && shown.scope.work) steps.push(`<span>${T.hint}</span>`)
     }
     write(crumbs, steps.join('<span aria-hidden="true">›</span>'))
 
@@ -556,6 +625,7 @@ export function createTimes(host: TimesHost): Times {
     const rows = news && ctx ? `<div class="tl-pop">${list.map((one) => `<button data-tl="chat:${esc(one.id)}" data-key="tl-chat-${esc(one.id)}"><span>${avatar(ctx, host.now().graph?.botLabel(one.id) ?? one.name, 28)}</span><span>${esc(T.chatOf(one.name))}</span>${ARROW(RIGHT)}</button>`).join('')}</div>` : ''
     write(place, !list.length ? '' : host.canChange ? `<button class="tl-new" data-tl="news" data-key="tl-news"${list.length > 1 ? ` aria-expanded="${news}"` : ''}>${pill}</button>${rows}` : `<span class="tl-new">${pill}</span>`)
 
+    write(who, picker())
     bar.hidden = session !== null || data === null
     if (!data) return
     const isToday = isNow()
@@ -563,8 +633,10 @@ export function createTimes(host: TimesHost): Times {
     const isYesterday = !isToday && data.day === moveDay(today(), -1)
     write(
       bar,
-      `<div class="tl-day">${step('-1', T.dayBefore, LEFT, isFirst())}<b>${isToday ? T.today : dayName(new Date(data.to - 1).getTime())}</b>${step('1', T.dayAfter, RIGHT, isToday)}${isToday || isYesterday ? '' : `<button class="link" data-tl="day:today" data-key="tl-today">${T.toToday}</button>`}</div>` +
-        (data.detail === 'sums' ? '' : `<div class="tabs" role="group" aria-label="${T.range}">${RANGES.map((one) => `<button data-tl="range:${one}" data-key="tl-${one}" aria-pressed="${!zoom && seen.range === one}" aria-label="${T.ranges[one]}"><span class="long">${T.ranges[one]}</span><span class="brief">${T.rangesShort[one]}</span></button>`).join('')}</div>`)
+      `<div class="tl-day">${step('-1', T.dayBefore, LEFT, isFirst())}<b>${isToday ? T.today : dayName(new Date(data.to - 1).getTime())}</b>${step('1', T.dayAfter, RIGHT, isToday)}</div>` +
+        (data.detail === 'sums' ? '' : `<div class="tabs" role="group" aria-label="${T.range}">${RANGES.map((one) => `<button data-tl="range:${one}" data-key="tl-${one}" aria-pressed="${!zoom && seen.range === one}" aria-label="${T.ranges[one]}"><span class="long">${T.ranges[one]}</span><span class="brief">${T.rangesShort[one]}</span></button>`).join('')}</div>`) +
+        // After the others, so that none of them moves when it comes.
+        (isToday || isYesterday ? '' : `<button class="link" data-tl="day:today" data-key="tl-today">${T.toToday}</button>`)
     )
   }
 
@@ -576,16 +648,17 @@ export function createTimes(host: TimesHost): Times {
     press,
     escape() {
       if (tip.close()) return true
-      if (news || opened.waits) {
-        const from = news ? 'tl-news' : 'tl-waits'
-        news = opened.waits = false
+      if (news || picking) {
+        const from = news ? 'tl-news' : 'tl-pick'
+        news = picking = false
         host.draw()
         host.focus(from)
         return true
       }
-      return stepBack()
+      return host.fold() || stepBack()
     },
     reset,
+    close,
     page: () => session ?? '',
     isLive: () => data !== null && isNow() && data.sessions.some((one) => one.pieces.some((piece) => piece.running)),
     gone: () => {

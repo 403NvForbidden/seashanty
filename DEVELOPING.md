@@ -25,16 +25,22 @@ is the same in every theme (`src/ui/app.ts`).
 | `src/ui/graph.ts` | The one adapter from `Snapshot` to what the drawings use |
 | `src/ui/words.ts` | The words in the language in use. All of them are in `words-zh.ts` and `words-en.ts`; `tsc` fails when one of the two lacks a word. `word-parts.ts` is what both need |
 | `src/ui/themes/`, `layouts/`, `sides/` | The drawings. A theme is one file and one line in `themes/all.ts` |
+| `src/ui/shell-css.ts` | What all themes share, also the eight colours of the bots: none is red, amber or blue, and `test/ui/colours.test.ts` measures it |
+| `src/ui/sides/glance.ts`, `column.ts` | The sidebar at a glance: pure, what it says; and its drawing |
+| `src/ui/motion.ts` | The one switch for what goes on moving: everything a theme draws so, as now, or only the mark of a working session |
+| `src/ui/today.ts` | Today's times for that sidebar, asked for once with each new snapshot while somebody sees it |
 | `src/ui/time/times.ts` | The timeline on a page: what is looked at, the one question for it, presses, keys, wheel and fingers |
 | `src/ui/time/shown.ts` | Pure: a day to what is drawn. Names for ids, without hidden and private projects, cut to the hours in view |
 | `src/ui/time/scope.ts` | Pure: bursts, pauses and sums. The worker counts with it too |
 | `src/ui/time/clock.ts`, `axis.ts` | Pure: hours and days, and from a time to a place on the line, with cuts and zoom |
+| `src/ui/time/queue.ts` | What is for the owner: the sentence, the rows and what is folded |
 | `src/ui/time/sheet.ts`, `pieces.ts` | What a view draws on, which keeps elements from one drawing to the next, and what the views share |
 | `src/ui/time/all.ts`, `bot.ts`, `session.ts`, `sums.ts`, `side.ts` | The views: all bots, one bot, one session, a day of which only totals are left, the sidebar |
 | `src/timeline/orca.ts` | Reads times out of Orca's databases. `SQL` is every statement there is; a test reads them and refuses one that gives text back |
 | `src/timeline/lines.ts` | The lines of the files, how each is checked, and what a day is |
 | `src/timeline/store.ts` | The files: one writer, no line twice, private projects and bots taken out, old days summed up |
 | `src/timeline/day.ts` | Pure: the lines of a day to `TimelineDay`, with bursts and pauses. Usable without the plugin |
+| `src/timeline/worked.ts` | When the sessions worked over all days kept, in memory: an item can have waited for a week |
 | `src/timeline/timeline.ts` | The look once a minute, what may be written, and the answer to `timeline` |
 | `src/types.ts` | `Snapshot` and what leads to it |
 | `src/node.d.ts`, `src/node-worker.d.ts` | The few Node calls used here: Orca's typings leave Node out |
@@ -70,12 +76,28 @@ Chromium that is already there (from Playwright, Google Chrome, or the path in
 
 ## Rules the worker keeps
 
+- `refresh` is one round for all who ask: a press during one gets its answer, and one within 2 s after it the same. It joins
+  a reading that is under way (`read`, `readSlow`) and never starts a second. The rhythm goes on from its end.
+- Work of a session of no bot counts in the timeline for whoever handed it out last before it, on any day that Orca still has a
+  record of. Two at the same moment, somebody unknown, or a bot that is only for private projects: nobody. One that worked for
+  two bots on a day is there once for each (`partsOf` in `src/timeline/day.ts`). A hand-out counts once, by its id (`oneEach`):
+  Orca first, and where it does not know the bot any more the files, also those of other days (`reachGivers`). A bot that is
+  private now is nobody, whatever a file says.
+- A day is built once for each minute, unless something new was found (`built` in `src/timeline/timeline.ts`). Whatever can
+  change a day has to be in its key, or raise `news`.
+- Every open item is a row, ignored, or in `waiting.withheld`: a number by bot, of private ones and of those nobody can say
+  anything of. Where Orca's own command counts more than its records say, the rest is there too.
 - The wait planned with a read is kept: when the last page closes, the next read still comes after
   10 s. The model lights a start only when the gap is at most twice the planned wait.
 - Orca lists a session or workspace a moment before it is complete. Such a row is left out, or shown
   by its agent when only the name is missing, and the read goes on. Only a field that is missing on
   every row means that Orca changed its format.
 - After a restart, a sleep or a failed read, new sessions are only "found", never lit.
+- A reading with nothing new builds no picture: the one before gets the new time and version (`nextSnapshot`). The pages
+  still hear of it, because the time is news and a timeline looks for its day with every version. A new field of the state
+  counts as a change by itself; one that changes with every reading has to be left out in `drawnOf`.
+- The starts are stored when a restart would miss something (`lastingStarts`), not with every reading.
+- An answer to a page must never cause a read that is news again: news makes the page ask. See `findPlaces`.
 - Orca's first answers after its start can lack sessions it still has. So those of the stored baseline are awaited (`waiting`) until a
   read has them: only what was never there is new.
 - The page holds the 8 s of a start itself, from the first frame it drew, and draws it in one place.
@@ -115,5 +137,9 @@ Chromium that is already there (from Playwright, Google Chrome, or the path in
   `start` and `end` (ms), `state` (of an `interrupted` one 15 minutes count at most).
 - Old days are summed up together, by the clock of now, and all sums are written to `folding.json` before the first file is
   replaced: a file has the name of the day it was in the time zone of then.
+- Sums are for good, so nothing is summed up before Orca was read (`sumUp`), as long as the times are on. And before a file is
+  replaced, the last hand-out of each session goes on to the next file that names this session (`carry` in
+  `src/timeline/store.ts`), day after day: else the work of that later day would be nobody's in its sum. Version 0.1.1 reads such
+  a line as any other and shows nothing of it, because it ended before that day.
 - A day gets its sum when it is older than `days` and the plugin ran on seven days since, by their files or by
   `used` in `about.json`: one wrong clock must not cost a year. `used` holds the last eight, also while the times are off.

@@ -5,7 +5,7 @@
 // files. So take a line once by `keyOf` when reading more than one day, and cut it to the day.
 import { cleanLabel, cleanSessionName } from '../model.ts'
 import { AGENT, isId } from '../read.ts'
-import type { SourceName, Span, TurnBy } from '../protocol.ts'
+import type { SourceName, Span, TurnBy, WaitEnd } from '../protocol.ts'
 
 /** Goes up when an older reader would misread a line. Lines of a version nobody here knows are left alone. */
 export const VERSION = 1
@@ -72,6 +72,8 @@ export interface WaitLine {
    * private, the line goes. It can come later: then there is a second line, and the last one counts.
    */
   from?: string[]
+  /** Who ended it. Lines from before version 0.2.0 do not say, until Orca was read again. */
+  by?: WaitEnd
   start: number
   end: number
 }
@@ -146,7 +148,7 @@ const runs = (line: { start: unknown; end: unknown }) => isTime(line.start) && i
 const GOOD: Record<Line['kind'], (line: Record<string, unknown>) => boolean> = {
   turn: (l) => isId(l.session) && isIdOrNull(l.bot) && isIdOrNull(l.project) && runs(l as never) && typeof l.exact === 'boolean' && BY.includes(l.by) && isSpans(l.waits),
   dispatch: (l) => isText(l.id) && isIdOrNull(l.session) && isIdOrNull(l.project) && isIdOrNull(l.bot) && (l.home === undefined || isId(l.home)) && runs(l as never) && isSpans(l.asks),
-  wait: (l) => isCount(l.item) && isId(l.bot) && runs(l as never) && (l.from === undefined || (Array.isArray(l.from) && l.from.every(isId))),
+  wait: (l) => isCount(l.item) && isId(l.bot) && runs(l as never) && (l.from === undefined || (Array.isArray(l.from) && l.from.every(isId))) && [undefined, 'owner', 'closed', 'bot'].includes(l.by as WaitEnd | undefined),
   read: (l) => isTime(l.at),
   name: (l) => isId(l.session) && isId(l.project) && isText(l.name),
   private: (l) => (l.project === undefined ? isId(l.bot) : l.bot === undefined && isId(l.project)) && isCount(l.sessions),

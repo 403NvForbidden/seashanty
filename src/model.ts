@@ -52,8 +52,11 @@ export function cleanSessionName(value: string): string {
 }
 
 function shorten(name: string, length: number): string {
-  const parts = Array.from(letters.segment(name), (part) => part.segment)
-  return parts.length <= length ? name : `${parts.slice(0, length - 1).join('').trimEnd()}…`
+  // No more characters than code units: most names need no counting, which is the slowest step of a read.
+  if (name.length <= length) return name
+  const parts: string[] = []
+  for (const { segment } of letters.segment(name)) if (parts.push(segment) > length) return `${parts.slice(0, length - 1).join('').trimEnd()}…`
+  return name
 }
 
 // Where a path begins: a slash, `~/`, `C:\` or `file://` that does not follow a letter, so that
@@ -331,6 +334,12 @@ export const storedStarts = (starts: StartState): StartState => ({
   latest: [],
   discovered: 0
 })
+
+/**
+ * What a restart takes from them. Not the times: after one nothing is compared by them. See `parseStarts`. And not the
+ * order of the sessions: Orca lists the workspace first that wrote last.
+ */
+export const lastingStarts = ({ baseline, interrupted: _interrupted, ...rest }: StartState): unknown => ({ ...rest, sessions: baseline && [...baseline.sessionKeys].sort() })
 
 /**
  * What was stored, after a restart: so the next read only finds, it never lights. A baseline that
@@ -799,6 +808,31 @@ export function buildSnapshot(state: Overview): Snapshot {
     }
   }
 }
+
+/** Two values of plain data that say the same. */
+export function isSame(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && isSame((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
+}
+
+/** All that `buildSnapshot` looks at, except when it was read. What is new in `Overview` counts by itself. */
+function drawnOf({ version: _version, worktreeRound: _rows, botRound: _bots, reading, starts, ...rest }: Overview) {
+  const { baseline: _baseline, waiting: _waiting, interrupted: _interrupted, ...marks } = starts
+  return { ...rest, marks, reading: reading && { ...reading, readAt: 0 } }
+}
+
+/** `buildSnapshot`, but when a round brought nothing new, the picture before it with its version and time. */
+export function nextSnapshot(state: Overview, before: { state: Overview; snapshot: Snapshot } | null): Snapshot {
+  if (!before || !isSame(drawnOf(state), drawnOf(before.state))) return buildSnapshot(state)
+  const { snapshot } = before
+  return { ...snapshot, version: state.version, readAt: snapshot.readAt === null ? null : state.reading!.readAt }
+}
+
+/** Whether a list of the bots brought anything: the bots, their counts, or that it failed or is whole again. */
+export const isBotNews = (before: Overview, after: Overview): boolean =>
+  !isSame({ ...before, version: 0, botRound: 0 }, { ...after, version: 0, botRound: 0 })
 
 /**
  * The bots that are responsible for private projects and for no other: private as a whole. By the owner's

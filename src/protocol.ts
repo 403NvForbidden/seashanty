@@ -160,6 +160,11 @@ export interface TimelineSession {
   pieces: TimelinePiece[]
   /** In ms, overlaps once. */
   work: number
+  /**
+   * More than one bot handed it work, one after the other: then it is there once for each, with the work that came
+   * after. All but the last one say so.
+   */
+  earlier?: true
   /** Questions to the owner. */
   asks: OpenSpan[]
   /** Work it was handed. `again`: after it had handed in before. */
@@ -221,6 +226,21 @@ export interface TimelineBot extends TimelineScope {
   messages: Record<TurnBy, number>
 }
 
+/** The owner by an answer, so that the bot goes on; the owner by closing it or putting it back; the bot by itself. */
+export type WaitEnd = 'owner' | 'closed' | 'bot'
+/** A session that an item's work was handed to. */
+export interface TimelineLink {
+  /** `null`: Orca does not say which. */
+  session: string | null
+  /** `null`: a bot's own chat. */
+  project: string | null
+  /** The one on the map, or the one that was kept. Missing: a bot's own chat, or it has none that may be shown. */
+  name?: string
+  /** The end of its last work up to the end of the day, which may be days ago. `null`: its times are not known. */
+  last: number | null
+  /** How long it worked since the item began to wait, in ms. */
+  since: number
+}
 export interface TimelineWaiting {
   items: {
     /** Orca's number of the item. */
@@ -232,12 +252,35 @@ export interface TimelineWaiting {
     spans: OpenSpan[]
     /** When the last of `spans` really began, which may be days ago. */
     since: number
+    /** The same for each of `spans`. */
+    began?: number[]
+    /** Who ended each of `spans`. `null`: still open, or Orca did not say. */
+    by?: (WaitEnd | null)[]
+    /**
+     * Only of one that is open at the end of the day: the sessions its work was handed to. Without it nobody can say
+     * whether anything stands still.
+     */
+    links?: TimelineLink[]
+    /** What all of them worked since it began to wait, in ms, overlaps once. */
+    worked?: number
     /**
      * The owner does not want to see it waiting: every wait that began up to then. One that begins later is
      * there again. `steps` still counts it.
      */
     ignored?: number
   }[]
+  /**
+   * Only of now, by bot: open items that are not in `items`, and not ignored either. `private`: about a private project.
+   * `unknown`: nobody can say what they are about. Only numbers, so that nothing that waits is overlooked. Missing when
+   * the items could not be read.
+   */
+  withheld?: { bot: string; private: number; unknown: number }[]
+  /**
+   * Other items may have waited than `items` has: there is a private project, or one cannot be shown now or could not on
+   * this day. One word for all bots: whose it would be says who works in a private project. Without it the items are all
+   * there was.
+   */
+  unsure?: true
   /** How many wait, from `a` to `b`. Without the items the page leaves out it has to count again. */
   steps: { a: number; b: number; count: number }[]
 }
@@ -278,6 +321,8 @@ export interface TimelineDay {
   /** A private project has a number and nothing else, and so has a bot that is only for private ones. */
   private: { of: 'project' | 'bot'; key: string; name: string; sessions: number }[]
   sums: { bot: string | null; project: string | null; work: number; sessions: number }[]
+  /** Of today: when the last turn of each session that is in Orca now ended. Orca's own state may be older. */
+  ended?: Record<string, number>
 }
 
 export type ChangedWhat = 'snapshot' | 'starts' | 'settings' | 'adjustments' | 'avatars' | 'show'
@@ -317,6 +362,11 @@ declare module 'orca' {
      * `adjustmentsMissing`. What can be read stays, so a second press does nothing.
      */
     reset: { output: { ok: true } }
+    /**
+     * Only after a press: reads at once all that otherwise comes in turns. A press during such a round joins it, and there is
+     * at most one in 2 s. `ok: false`: Orca did not answer, and the snapshot says why. Every open page hears what is new.
+     */
+    refresh: { output: { ok: boolean } }
     /** The sidebar only. `workspaceId` as `workspace.readContext` gives it. */
     focus: { input: { workspaceId: string | null }; output: FocusAnswer }
     /**

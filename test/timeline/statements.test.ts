@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { SQL } from '../../src/timeline/orca.ts'
 
 /** The columns that hold conversations, or whatever else somebody wrote, as JSON. */
-const JSON_COLUMNS = ['payload_json', 'record_json', 'data', 'w.effects', 'e.value']
+const JSON_COLUMNS = ['payload_json', 'record_json', 'data', 'actor', 'w.effects', 'e.value']
 /** All that may come out of them: times, ids, states, and who sent something. And the name of a session. */
 const JSON_FIELDS = [
   '$.body.startedAt', '$.body.durationMs', '$.observedAt', '$.body.resolution.resolvedAt',
@@ -32,6 +32,8 @@ describe('no text of a conversation is ever asked for', () => {
       assert.ok(!/;|\bUNION\b|(?<!count\()\*/i.test(sql))
       const left = sql.replace(/json_(?:extract|type)\(([\w.]+), '([^']+)'\)/g, (_, column: string, field: string) => {
         assert.ok(JSON_COLUMNS.includes(column) && JSON_FIELDS.includes(field), `${column} ${field}`)
+        // Of who did something with an item only whether it was a person or a bot.
+        if (column === 'actor') assert.equal(field, '$.kind')
         return ' '
       })
       const words = left.replace('json_each(w.effects)', 'json_each').replace(/'[^']*'/g, ' ').match(/[A-Za-z_]\w*/g) ?? []

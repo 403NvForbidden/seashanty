@@ -25,6 +25,12 @@ export function pages(kit: Kit | null) {
   const hours = (page: Page) => page.run(() => document.querySelector('.scale')?.getAttribute('aria-valuetext') ?? '')
   const minutes = (text: string) => (text.match(/\d\d:\d\d/g) ?? []).map((time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3)))
   const with_ = (day: ReturnType<typeof today>, more: Record<string, unknown> = {}) => ({ ...timeline({ [TODAY]: day }), ...more })
-  const waitFor = (page: Page, title: string) => page.until((wanted) => document.getElementById('title')?.textContent?.includes(wanted), title)
-  return { on, textOf, titleOf, asked, settle, hours, minutes, with_, waitFor }
+  /** Until this stands on top: in the sentence, as the day, or as the bot whose hours these are. */
+  const waitFor = (page: Page, say: string) => page.until((wanted) => ['title', 'bar', 'who'].some((id) => document.getElementById(id)?.innerText.replace(/\s+/g, ' ').includes(wanted)), say)
+  /** Whose hours these are, as the picker says. */
+  const whose = (page: Page) => textOf(page, '.tl-pick .n')
+  /** What the hours in view come to, above the lines. */
+  const workSaid = async (page: Page) => (await textOf(page, '.tl-h')).replace(/\s+/g, ' ').trim()
+  const isPressed = (page: Page, range: string) => page.until((one) => document.querySelector(`[data-tl="range:${one}"]`)?.getAttribute('aria-pressed') === 'true', range)
+  return { on, textOf, titleOf, asked, settle, hours, minutes, with_, waitFor, whose, workSaid, isPressed }
 }

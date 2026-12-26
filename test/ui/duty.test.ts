@@ -115,12 +115,22 @@ describe('what it says', () => {
   })
   drawn('the sidebar: the bot, the line and the project; the rest is in the hint', async () => {
     if (!kit) return
-    await inParallel(SIDES.flatMap((id) => [[id, 'ember', 'orchard-cms', '还没有它的会话，项目共 2 个'], [id, 'quill', 'vault', '3 个会话']] as const), async ([id, bot, project, hint]) => {
+    await inParallel(SIDES.filter((id) => id !== 'tree').flatMap((id) => [[id, 'ember', 'orchard-cms', '还没有它的会话，项目共 2 个'], [id, 'quill', 'vault', '3 个会话']] as const), async ([id, bot, project, hint]) => {
       const { page } = await kit.open(side(id, 'console', bot).look)
       const { text, hints, widths } = await read(page)
       assert.ok(text.includes(project) && !text.includes('会话'), `${id}: ${text}`)
       assert.ok(hints.includes(`${project}：你选的负责，${hint}`), `${id}: ${hints}`)
       assert.deepEqual(widths, [1.5], id)
+      await page.close()
+    })
+  })
+  drawn('the sidebar at a glance: the project and that it is responsible, or the lock with its total', async () => {
+    if (!kit) return
+    await inParallel([['ember', 'orchard-cms', words.glance.duty], ['quill', 'vault', words.sessions(3)]] as const, async ([bot, project, says]) => {
+      const { page } = await kit.open(side('tree', 'console', bot).look)
+      const { text, hints } = await read(page)
+      assert.ok(text.includes(`${project}${says}`), text)
+      if (bot === 'ember') assert.ok(hints.includes(`${project}：你选的负责，还没有它的会话，项目共 2 个`), hints)
       await page.close()
     })
   })

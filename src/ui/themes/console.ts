@@ -76,7 +76,7 @@ function session(s, {size = 28} = {}) {
   const st = kindOf(s), small = size < 26, C = 'cx="24" cy="23.500"', disc = `<circle class="ck-disc" ${C} r="8"/>`, k = Math.max(1, 13.500 * 34 / size / 16), z = f1(Math.min(24, 35 - 8 * k)), zy = f1(z - .5);
   const at = (inner, q) => `<g transform="translate(${f1(24 - 8 * q)} ${f1(23.5 - 8 * q)}) scale(${q})">${inner}</g>`;
   const badge = {
-    run: `${disc}<path class="ck-cut" d="M21.500 19.200L28.600 23.500L21.500 27.800Z"/>${small ? '' : `<g class="ck-spin"><path d="M24 13.700A9.800 9.800 0 0 1 33.800 23.500" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round"/></g>`}`,
+    run: `${disc}<path class="ck-cut" d="M21.500 19.200L28.600 23.500L21.500 27.800Z"/><g class="${small ? 'ck-turn' : 'ck-spin'}"><path d="M24 13.700A9.800 9.800 0 0 1 33.800 23.500" fill="none" stroke="currentColor" stroke-width="${small ? 2.400 : 1.800}" stroke-linecap="round"/></g>`,
     stop: '<g class="ck-hand"><rect class="ck-disc" x="16" y="15.500" width="16" height="16" rx="3.500"/><path d="M21.300 19.700V27.300M26.700 19.700V27.300" stroke="var(--panel)" stroke-width="3" stroke-linecap="round"/></g>',
     watch: at(`${ln(EYE, '', 1.8)}<circle class="ck-pup" cx="8" cy="8" r="2.300" fill="currentColor"/>`, 1.1),
     fail: `<circle class="ck-disc" ${C} r="8"/><path d="M21 20.500L27 26.500M27 20.500L21 26.500" fill="none" stroke="var(--panel)" stroke-width="2.400" stroke-linecap="round"/>`,
@@ -200,7 +200,7 @@ const css = `
 ${R}[data-mode=light]{color-scheme:light;
   --bg:oklch(97.2% .004 250);--panel:oklch(99.6% .002 250);--ink:oklch(24% .012 250);--muted:oklch(46% .014 250);--hair:oklch(87.5% .008 250);
   --stop:#d1242f;--run:oklch(50% .14 250);--wait:oklch(48% .105 70);--done:oklch(47% .1 152);--watch:oklch(42% .02 250);
-  --bot-4:#b0589a;--bot-1:#7a55c7;--bot-2:#7d7413;--bot-3:#1f7d78;--bot-main:#b8582a;--bot-5:#b0584e;--bot-6:#7b61b0;--bot-7:#2c7276;--bot-none:#69717c;
+  --bot-none:#69717c;
   --ck-sel:oklch(93.4% .008 250);--ck-hover:oklch(95% .006 250);--ck-hair2:oklch(66% .014 250);--ck-steel:oklch(66% .02 250);--ck-mix:78%;
   --ck-run-soft:oklch(94.5% .028 245);--ck-stop-soft:#fff0f0;--ck-red:#ffdcdc;--ck-red2:#e58a90;--ck-spark:oklch(58% .18 250);
   --ck-top:oklch(98.5% .004 250);--ck-face:oklch(94.5% .007 250);--ck-front:oklch(84% .012 250);--ck-side:oklch(77% .014 250);--ck-line:oklch(50% .02 250);--ck-well:oklch(90.5% .012 250);
@@ -208,7 +208,7 @@ ${R}[data-mode=light]{color-scheme:light;
 ${R}[data-mode=dark]{color-scheme:dark;
   --bg:oklch(17% .008 250);--panel:oklch(21.5% .009 250);--ink:oklch(95% .005 250);--muted:oklch(72% .01 250);--hair:oklch(31% .01 250);
   --stop:#ff6b6b;--run:oklch(77% .12 245);--wait:oklch(82% .15 80);--done:oklch(76% .12 150);--watch:oklch(84% .012 250);
-  --bot-4:#d893c4;--bot-1:#a98bf0;--bot-2:#c3bb62;--bot-3:#4fb0a8;--bot-main:#e08a5a;--bot-5:#dd8a7e;--bot-6:#a78fd0;--bot-7:#5aa3a4;--bot-none:#8d96a2;
+  --bot-none:#8d96a2;
   --ck-sel:oklch(25.5% .012 250);--ck-hover:oklch(22.5% .01 250);--ck-hair2:oklch(51% .012 250);--ck-steel:oklch(56% .02 250);--ck-mix:74%;
   --ck-run-soft:oklch(26.5% .04 245);--ck-stop-soft:#3a2022;--ck-red:#64282c;--ck-red2:#4d2226;--ck-spark:oklch(90% .075 235);
   --ck-top:oklch(47% .022 250);--ck-face:oklch(35% .016 250);--ck-front:oklch(27% .013 250);--ck-side:oklch(22% .011 250);--ck-line:oklch(70% .018 250);--ck-well:oklch(28% .018 250);
@@ -248,6 +248,8 @@ ${R} .ck-ses[data-kind=stop]{color:var(--stop)}
 ${R} .ck-ses[data-kind=watch]{color:var(--watch)}${R} .ck-ses[data-kind=fail]{color:var(--ink)}
 ${R} .ck-bub{fill:var(--panel);stroke:currentColor;stroke-linejoin:round}
 ${R} .ck-gap,${R} .ck-cut{fill:var(--panel)}
+/* Only for the switch in motion.ts: the small mark stands still, and its turning part does not show */
+${R} .ck-turn{display:none}
 ${R} .ck-disc{fill:currentColor}
 ${R} .ck-ok{fill:none;stroke:var(--done);stroke-linecap:round;stroke-linejoin:round}
 ${R} .ck-mote{fill:var(--run);stroke:var(--run);stroke-linecap:round}

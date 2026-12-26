@@ -1,9 +1,9 @@
 // From a day as the worker counted it to what is drawn: names instead of ids, without hidden and private
 // projects, cut to the hours in view. The worker's own numbers are used as long as the whole day is shown;
 // what is left out or zoomed is counted again with the same code.
-import type { OpenSpan, Span, TimelineBurst, TimelineDay, TimelineDispatch, TimelinePiece, TimelineScope, TimelineSession, TurnBy } from '../../protocol.ts'
+import type { OpenSpan, Span, TimelineBurst, TimelineDay, TimelineDispatch, TimelineLink, TimelinePiece, TimelineScope, TimelineSession, TurnBy, WaitEnd } from '../../protocol.ts'
 import type { Snapshot } from '../../types.ts'
-import { labels, type Graph } from '../graph.ts'
+import { botName, labels, type Graph } from '../graph.ts'
 import { LOOSE, words, type Kind } from '../words.ts'
 import { hm, NEAR, windowOf, type Range, type Window } from './clock.ts'
 import { clip, lengthOf, merge, MINUTE, scopeOf, spansOf } from './scope.ts'
@@ -37,7 +37,8 @@ export interface Work {
   asks: OpenSpan[]
   dispatches: TimelineDispatch[]
 }
-export const idOf = ({ key, project }: Pick<TimelineSession, 'key' | 'project'>): string => `${key} ${project ?? ''}`
+/** One that worked for several bots on a day is there once for each: the last one has the plain id. */
+export const idOf = ({ key, project, bot, earlier }: Pick<TimelineSession, 'key' | 'project' | 'bot' | 'earlier'>): string => `${key} ${project ?? ''}${earlier ? ` ${bot ?? ''}` : ''}`
 
 export interface Row {
   project: string
@@ -51,6 +52,7 @@ export interface Item {
   item: number
   bot: string
   title: string
+  hasTitle: boolean
   /** When the wait began that is shown. */
   since: number
   isOpen: boolean
@@ -59,6 +61,20 @@ export interface Item {
   spans: Span[]
   /** The start to ignore it by. */
   mark: number
+  links: readonly TimelineLink[]
+  /** What its sessions worked since, or `null` when nobody can say. */
+  worked: number | null
+  /** One of them is at work at the end of these hours. */
+  isAtWork: boolean
+}
+/** A wait that ended on this day, whatever hours are in view. */
+export interface Ended {
+  item: number
+  bot: string
+  title: string
+  since: number
+  end: number
+  by: WaitEnd | null
 }
 export interface Waiting {
   items: Item[]
@@ -82,8 +98,14 @@ export interface Shown {
   zoom: Zoom | null
   /** What the picture reaches from and to, before pauses are cut. Everything drawn or summed is cut to it, and only then. */
   view: Span
+  /** When this day began, also with the one before joined to it. */
+  start: number
   /** The day as it is, whatever is in view: for the page of one session, and for names. */
   whole: Work[]
+  /** The same from midnight on, also with the day before joined to it: for everything that says "today". */
+  today: Work[]
+  /** Not all of the day is in view: what is counted from the view has to say so. */
+  isPart: boolean
   /** Cut to the hours whose rows are there: which rows and lines there are. Never for a number. */
   all: Work[]
   scope: TimelineScope
@@ -94,8 +116,10 @@ export interface Shown {
   secrets: Secret[]
   /** Orca was not read then. */
   unknown: Span[]
-  /** The bot of an id, as it is written. */
+  /** The bot of an id, as it is written: a long name is cut. */
   botLabel(id: string | null): string
+  /** Its full name, from the way it is written. */
+  nameOf(bot: string): string
   /** The project of a key. `null`: hidden, or private by now. */
   projectLabel(key: string): string | null
   isGone(bot: string): boolean
@@ -105,42 +129,67 @@ export interface Shown {
 }
 
 /** Open at midnight, and going on after it: one stretch, not two. */
+const isOver = (old: readonly OpenSpan[], next: readonly OpenSpan[], midnight: number): boolean =>
+  old.length > 0 && next.length > 0 && (old.at(-1)![1] ?? midnight) === midnight && next[0]![0] === midnight
 function over(old: readonly OpenSpan[], next: readonly OpenSpan[], midnight: number): OpenSpan[] {
   const before = old.map(([a, b]): OpenSpan => [a, b ?? midnight])
-  const [last, first] = [before.at(-1), next[0]]
-  return last && first && last[1] === midnight && first[0] === midnight ? [...before.slice(0, -1), [last[0], first[1]], ...next.slice(1)] : [...before, ...next]
+  return isOver(old, next, midnight) ? [...before.slice(0, -1), [before.at(-1)![0], next[0]![1]], ...next.slice(1)] : [...before, ...next]
+}
+type DayItem = TimelineDay['waiting']['items'][number]
+/** The waits of one item on two days. A stretch over midnight has the start of its first half and the end of its second. */
+function joinItem(old: DayItem, item: DayItem, midnight: number): DayItem {
+  const cut = isOver(old.spans, item.spans, midnight) ? 1 : 0
+  const beganOf = (one: DayItem) => one.began ?? one.spans.map(([a]) => a)
+  const byOf = (one: DayItem) => one.by ?? one.spans.map(() => null)
+  return {
+    ...item, spans: over(old.spans, item.spans, midnight), began: [...beganOf(old), ...beganOf(item).slice(cut)],
+    by: [...byOf(old).slice(0, old.spans.length - cut), ...byOf(item)]
+  }
 }
 
+/** One session in one project for one bot, on two days. */
+function joinSession(old: TimelineSession, session: TimelineSession, midnight: number): TimelineSession {
+  // Cut at midnight, a piece is there in two halves that touch.
+  const [last, first] = [old.pieces.at(-1), session.pieces[0]]
+  const isOne = last !== undefined && first !== undefined && last.b === midnight && first.a === midnight
+  const pieces = isOne ? [...old.pieces.slice(0, -1), { ...first, a: last.a }, ...session.pieces.slice(1)] : [...old.pieces, ...session.pieces]
+  return {
+    ...session, name: session.name || old.name, agent: session.agent || old.agent, pieces, work: lengthOf(spansOf([{ pieces }])),
+    asks: over(old.asks, session.asks, midnight), dispatches: [...old.dispatches, ...session.dispatches].sort((x, y) => x.out - y.out)
+  }
+}
 /** Two days as one, for hours that reach over midnight. */
 export function join(before: TimelineDay, day: TimelineDay): TimelineDay {
-  const sessions = new Map(before.sessions.map((session) => [idOf(session), session]))
-  for (const session of day.sessions) {
-    const old = sessions.get(idOf(session))
-    if (!old) {
-      sessions.set(idOf(session), session)
-      continue
-    }
-    const isNew = (given: TimelineDispatch) => !old.dispatches.some(({ out }) => out === given.out)
-    // Cut at midnight, a piece is there in two halves that touch.
-    const [last, first] = [old.pieces.at(-1), session.pieces[0]]
-    const isOne = last !== undefined && first !== undefined && last.b === before.to && first.a === day.from
-    const pieces = isOne ? [...old.pieces.slice(0, -1), { ...first, a: last.a }, ...session.pieces.slice(1)] : [...old.pieces, ...session.pieces]
-    sessions.set(idOf(session), {
-      ...session, name: session.name || old.name, agent: session.agent || old.agent, pieces, work: lengthOf(spansOf([{ pieces }])),
-      asks: over(old.asks, session.asks, before.to), dispatches: [...old.dispatches.map((given) => session.dispatches.find(({ out }) => out === given.out) ?? given), ...session.dispatches.filter(isNew)]
-    })
+  const places = new Map<string, { old: TimelineSession[]; now: TimelineSession[] }>()
+  const placeOf = ({ key, project }: TimelineSession) => {
+    const id = `${key} ${project ?? ''}`
+    return places.get(id) ?? places.set(id, { old: [], now: [] }).get(id)!
   }
+  for (const session of before.sessions) placeOf(session).old.push(session)
+  for (const session of day.sessions) placeOf(session).now.push(session)
+  const sessions = [...places.values()].flatMap(({ old, now }) => {
+    // A hand-out that went on over midnight is on both days: as the later one has it.
+    const isLater = (given: TimelineDispatch) => now.some(({ dispatches }) => dispatches.some(({ out, bot }) => out === given.out && bot === given.bot))
+    const earlier = old.map((session) => ({ ...session, dispatches: session.dispatches.filter((given) => !isLater(given)) }))
+    // Whoever it worked for, also nobody, keeps the work of that day: only two halves of one bot are put together.
+    const parts = now.map((session) => {
+      const same = earlier.find(({ bot }) => bot === session.bot)
+      return same ? joinSession(same, session, before.to) : session
+    })
+    const left = earlier.filter(({ bot }) => !now.some((session) => session.bot === bot))
+    return [...parts, ...left.map((session): TimelineSession => (now.length > 0 ? { ...session, earlier: true } : session))]
+  })
   const items = new Map(before.waiting.items.map((item) => [item.item, { ...item, spans: over(item.spans, [], before.to) }]))
   for (const item of day.waiting.items) {
     const old = items.get(item.item)
-    items.set(item.item, old ? { ...item, spans: over(old.spans, item.spans, before.to) } : item)
+    items.set(item.item, old ? joinItem(old, item, before.to) : item)
   }
   const names = new Map([...before.projects, ...day.projects].map((project) => [project.key, project]))
   return {
-    ...day, from: before.from, sessions: [...sessions.values()], projects: [...names.values()],
+    ...day, from: before.from, sessions, projects: [...names.values()],
     bots: [...day.bots, ...before.bots.filter(({ id }) => !day.bots.some((bot) => bot.id === id))],
     unknown: merge([...before.unknown, ...day.unknown]), off: [...new Set([...before.off, ...day.off])],
-    waiting: { items: [...items.values()], steps: [] },
+    waiting: { ...day.waiting, ...(before.waiting.unsure ? { unsure: true } : {}), items: [...items.values()], steps: [] },
     handed: [...before.handed, ...day.handed.filter(({ out }) => !before.handed.some((one) => one.out === out))]
   }
 }
@@ -167,6 +216,7 @@ export function show({ day, snapshot, graph, old, range, zoom, bot: asked = null
   const gone = labels(goneBots.map((id) => ({ id, name: words.time.goneBot })), 24, [...known.values(), words.you, LOOSE])
   const botLabel = (id: string | null) => (id === null ? LOOSE : (known.get(id) ?? gone.get(id) ?? LOOSE))
   const goneNames = new Set(gone.values())
+  const fullNames = new Map(snapshot.bots.map((bot) => [graph.botLabel(bot.id), botName(bot)]))
 
   const now = new Map(snapshot.projects.map((project) => [project.key, project]))
   const projectNames = new Map(graph.RAW.projects.map(({ key, name }) => [key, name]))
@@ -182,8 +232,17 @@ export function show({ day, snapshot, graph, old, range, zoom, bot: asked = null
   const window = windowOf(day, range)
   const rows: Span = zoom ? [Math.min(zoom.rows[0], zoom.a), Math.max(zoom.rows[1], zoom.b)] : [window.a, window.end]
   const view: Span = zoom ? [zoom.a, zoom.b] : [window.a, window.b]
-  const kinds = new Map(graph.D.ses.map(({ id, kind }) => [id, kind]))
-  const isLiveDay = window.isNow && !old
+  const start = new Date(day.to - 1).setHours(0, 0, 0, 0)
+  const isToday = day.now < day.to
+  const onMap = new Map(graph.D.ses.map((session) => [session.id, session]))
+  /** Never "done" unless somebody said so: Orca, in a state that began on this day, or the session, when it handed its work in. */
+  const kindOf = ({ key, pieces, dispatches }: TimelineSession): Kind => {
+    const session = onMap.get(key)
+    if (session && (isToday || (session.since >= start && session.since < day.to))) return session.kind
+    if (isToday && !old && pieces.some(({ running }) => running)) return 'run'
+    const last = dispatches.at(-1)
+    return last && last.ok && last.back !== null && last.back < day.to && !pieces.some(({ a }) => a > last.back!) ? 'done' : 'unknown'
+  }
   /** A bot that is only for private projects is nobody here, as in what the worker says. */
   const openBot = (id: string | null) => (id !== null && secretIds.has(id) ? null : id)
   const open = day.sessions.filter(isOpen).map((session): TimelineSession => {
@@ -191,14 +250,13 @@ export function show({ day, snapshot, graph, old, range, zoom, bot: asked = null
     return { ...session, bot: openBot(session.bot), dispatches: session.dispatches.map((one) => ({ ...one, bot: openBot(one.bot) })) }
   })
   const whole = open.map((session): Work => {
-    const runs = isLiveDay && session.pieces.some((piece) => piece.running)
     const began = session.pieces[0]?.a ?? session.dispatches[0]?.out ?? day.from
     const agent = session.agent in Object.prototype ? '' : session.agent
     return {
       id: idOf(session), key: session.key, botId: session.bot, bot: botLabel(session.bot),
       projectId: session.project, project: session.project === null ? null : projectNames.get(session.project)!,
       name: session.name || words.time.startedAt(agent ? words.agent(agent) : '', hm(began)), agent,
-      kind: isLiveDay ? (kinds.get(session.key) ?? (runs ? 'run' : 'done')) : 'done',
+      kind: kindOf(session),
       pieces: session.pieces, work: session.work, asks: session.asks, dispatches: session.dispatches
     }
   })
@@ -225,7 +283,7 @@ export function show({ day, snapshot, graph, old, range, zoom, bot: asked = null
   }
   const none: TimelineScope = { work: 0, chat: 0, bursts: [], pauses: [] }
   return {
-    day, range, window, zoom, view, whole, all, given, isWhole, botLabel,
+    day, range, window, zoom, view, start, whole, today: within(whole, [start, day.to]), isPart: zoom !== null || (range !== 'busy' && range !== 'day'), all, given, isWhole, botLabel, nameOf: (bot) => fullNames.get(bot) ?? bot,
     scope: isWhole ? day.all : count(),
     scopeFor: (bot) => (isWhole ? (day.bots.find(({ id }) => id === bot) ?? none) : count(bot)),
     // Hidden ones stay out, as on the map.
@@ -257,6 +315,9 @@ export function within(sessions: readonly Work[], span: Span): Work[] {
 }
 /** Of `sessions` what is in view. */
 export const inView = ({ view }: Shown, sessions: readonly Work[]): Work[] => within(sessions, view)
+/** When any of them last worked on this day, whatever is in view. 0: not at all. */
+export const lastOf = ({ today }: Shown, test: (work: Work) => boolean): number =>
+  today.reduce((last, work) => (test(work) ? Math.max(last, ...work.pieces.map(({ b }) => b)) : last), 0)
 /** A session that moved to another project is still one. */
 export const countOf = (sessions: readonly Work[]): number => new Set(sessions.map(({ key }) => key)).size
 export const workOf = (sessions: readonly Work[]): number => lengthOf(spansOf(sessions))
@@ -371,15 +432,13 @@ export function waitingOf(shown: Shown, [from, to]: Span, bot?: string | null): 
   for (const one of day.waiting.items) {
     const label = shown.botLabel(one.bot)
     if ((bot !== undefined && one.bot !== bot) || shown.isSecret(label)) continue
-    // Each wait with its true start; only those of these hours. A later one says nothing about them.
-    const waits = one.spans
-      .map(([x, y], i) => ({ x, y: y ?? Infinity, since: i === one.spans.length - 1 ? one.since : x }))
-      .filter(({ x, y }) => x < end && y > a)
+    // Only those of these hours: a later one says nothing about them.
+    const waits = waitsOf(one).filter(({ x, y }) => x < end && y > a)
     const toItem = (list: typeof waits): Item | null => {
       const last = list.at(-1)
       if (!last) return null
       const spans = list.map(({ x, y }): Span => [Math.max(a, x), Math.min(end, y)])
-      return { item: one.item, bot: label, title: one.title ?? words.time.noTitle, since: last.since, isOpen: last.y >= end, long: Math.min(last.y, end) - last.since, spans, mark: one.since }
+      return { item: one.item, bot: label, title: one.title ?? words.time.noTitle, hasTitle: one.title !== null, since: last.since, isOpen: last.y >= end, long: Math.min(last.y, end) - last.since, spans, mark: one.since, links: one.links ?? [], worked: one.links ? (one.worked ?? 0) : null, isAtWork: (one.links ?? []).some(({ last: at }) => at !== null && at >= Math.min(day.now, day.to)) }
     }
     const left = toItem(waits.filter(({ since }) => one.ignored === undefined || since > one.ignored))
     if (left) items.push(left)
@@ -393,6 +452,41 @@ export function waitingOf(shown: Shown, [from, to]: Span, bot?: string | null): 
   const isAll = bot === undefined && ignored.length === 0 && a === day.from && end === Math.min(day.to, day.now) && items.length === day.waiting.items.length && day.waiting.steps.length > 0
   const steps = isAll ? day.waiting.steps : stepsOf(items, a, end)
   return { items, ignored, steps, most: steps.reduce((most, { count }) => Math.max(most, count), 0), last: items.filter(({ isOpen }) => isOpen).length }
+}
+/** Each wait with its true start and who ended it. */
+const waitsOf = ({ spans, since, began, by }: DayItem) =>
+  spans.map(([x, y], i) => ({ x, y: y ?? Infinity, since: i === spans.length - 1 ? since : (began?.[i] ?? x), by: by?.[i] ?? null }))
+/** What was over on this day, the newest first: from midnight on, whatever hours are in view. Not of what is ignored. */
+export function endedOf(shown: Shown, bot?: string | null): Ended[] {
+  const { day, start } = shown
+  const end = Math.min(day.now, day.to)
+  return day.waiting.items
+    .filter((one) => (bot === undefined || one.bot === bot) && !shown.isSecret(shown.botLabel(one.bot)))
+    .flatMap((one) => waitsOf(one)
+      .filter(({ y, since }) => y > start && y < end && (one.ignored === undefined || since > one.ignored))
+      .map(({ y, since, by }): Ended => ({ item: one.item, bot: shown.botLabel(one.bot), title: one.title ?? words.time.noTitle, since, end: y, by })))
+    .sort((x, y) => y.end - x.end)
+}
+/** All that waits for the owner now and is not ignored, whatever hours are in view: with or without a row. */
+export function waitsNow(shown: Shown, bot?: string | null): number {
+  const { day } = shown
+  const held = withheldOf(shown, bot)
+  return waitingOf(shown, [day.from, day.now], bot).items.filter(({ isOpen }) => isOpen).length + held.private + held.unknown
+}
+/** Open items that have no row: only their number is known here, or may be. Of now. */
+export function withheldOf({ day, botLabel, isSecret }: Pick<Shown, 'day' | 'botLabel' | 'isSecret'>, bot?: string | null): { private: number; unknown: number } {
+  const list = (day.waiting.withheld ?? []).filter((one) => (bot === undefined || one.bot === bot) && !isSecret(botLabel(one.bot)))
+  return { private: list.reduce((sum, one) => sum + one.private, 0), unknown: list.reduce((sum, one) => sum + one.unknown, 0) }
+}
+/**
+ * Whether anything goes on for an item that waits: only from its sessions, and nothing when nobody can say. Never why:
+ * that the one waits for the other is nowhere written.
+ */
+export function workSince({ links, worked, isAtWork }: Pick<Item, 'links' | 'worked' | 'isAtWork'>, say: (time: number) => string): string {
+  if (worked === null || !links.length) return ''
+  if (worked >= MINUTE) return words.time.workSince(words.time.len(worked))
+  if (isAtWork || links.some(({ last }) => last === null)) return ''
+  return words.time.noWorkSince(say(Math.max(...links.map(({ last }) => last!))))
 }
 function stepsOf(items: readonly Item[], a: number, end: number): Waiting['steps'] {
   const moves = items.flatMap(({ spans }) => spans.flatMap(([x, y]) => [{ at: x, by: 1 }, { at: y, by: -1 }])).sort((x, y) => x.at - y.at)

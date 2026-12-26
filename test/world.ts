@@ -77,6 +77,8 @@ export class World {
   root = ''
   /** Whether the timeline is kept, in this world's own folder. */
   timeline = false
+  /** Orca does not say which folders there are. */
+  homesFail = false
   /** How often the page's folder was added to Orca. */
   added = 0
   private waiting: { until: number; go: () => void }[] = []
@@ -189,7 +191,10 @@ export class World {
     if (this.storageFails === kind && (this.failingKey ?? key) === key) throw hostError('action_failed', `${LEAK}-storage`)
   }
   results = (): Record<string, unknown> => ({
-    'workspace.list': () => ({ workspaces: this.rows, truncated: false }),
+    'workspace.list': () => {
+      if (this.homesFail) throw hostError('action_failed', `${LEAK}-workspaces`)
+      return { workspaces: this.rows, truncated: false }
+    },
     'project.list': () => ({ projects: this.projects, truncated: false }),
     'project.setHidden': ({ projectId, hidden }: { projectId: string; hidden: boolean }) => {
       this.projects.find((project) => project.id === projectId)!.hidden = hidden

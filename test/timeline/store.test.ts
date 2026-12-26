@@ -1,7 +1,7 @@
 import { afterEach, assert, describe, test } from 'orca/testing'
 import { appendFile, chmod, mkdir, open, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { boundsOf, moveDay, type Line, type TurnLine } from '../../src/timeline/lines.ts'
+import { boundsOf, moveDay, type Line, type TurnLine, type WaitLine } from '../../src/timeline/lines.ts'
 import { loadSqlite } from '../../src/timeline/sqlite.ts'
 import { Store, timelineFolder, type Append } from '../../src/timeline/store.ts'
 import { tempFolder } from '../world.ts'
@@ -55,6 +55,18 @@ describe('adding', () => {
     const again = await make(store.folder)
     await again.store.add(DAY, lines)
     assert.equal((await text()).trim().split('\n').length, 2)
+  })
+
+  test('who ended a wait comes later: a line that says it keeps where the work went, which the new one does not know any more', async () => {
+    const { store, text } = await make()
+    const wait: WaitLine = { v: 1, kind: 'wait', item: 1, bot: 'bot-0001', start: at(1), end: at(2) }
+    await store.add(DAY, [{ ...wait, from: ['project-1'] }])
+    await store.add(DAY, [{ ...wait, by: 'owner' }])
+    await store.add(DAY, [wait, { ...wait, by: 'owner' }])
+    assert.deepEqual((await text()).trim().split('\n').map((line) => JSON.parse(line) as WaitLine).map(({ from, by }) => [from, by ?? null]), [[['project-1'], null], [['project-1'], 'owner']])
+    // The project becomes private: then all of it goes.
+    await store.hide(new Set(['project-1']))
+    assert.ok(!(await text()).includes('"wait"'))
   })
 
   test('what would not be read back is not written, or it came again with every look', async () => {
@@ -305,6 +317,26 @@ describe('taking out', () => {
     assert.equal(await store.exists(), false)
   })
 
+  test('the last hand-out of a session goes on to the next file that names it, before its own day becomes a sum', async () => {
+    const { store } = await make()
+    const old = '2026-09-01'
+    const job = (id: string, session: string | null, start: number, bot = 'bot-0001'): Line => ({ v: 1, kind: 'dispatch', id, session, project: 'project-1', bot, start, end: start + 60_000, ok: true, again: false })
+    await store.add(old, [
+      job('early', 'session-1', at(1, old)), job('last', 'session-1', at(5, old)), job('nobody', null, at(6, old)), job('over', 'session-9', at(7, old)),
+      // Two bots at one moment are both kept: only then it stays nobody's.
+      job('one', 'session-2', at(8, old)), job('two', 'session-2', at(8, old), 'bot-0002')
+    ])
+    const since = Array.from({ length: 7 }, (_, n) => `2026-12-${17 + n}`)
+    for (const [n, day] of since.entries()) await store.add(day, [turn(n < 2 ? 'session-3' : n === 2 ? 'session-1' : 'session-2', at(1, day))])
+    await store.fold('2026-09-25', DAY, [], same)
+    const given = async (day: string) => (await store.lines(day)).flatMap((line) => (line.kind === 'dispatch' ? [line.id] : []))
+    assert.deepEqual(await Promise.all(since.map(given)), [[], [], ['last'], ['one', 'two'], [], [], []])
+    assert.deepEqual((await store.lines(old)).map(({ kind }) => kind), ['sum'])
+    // And from there, when that day becomes a sum in its turn.
+    const later = Array.from({ length: 7 }, (_, n) => `2026-12-${24 + n}`)
+    await store.fold('2026-12-21', '2026-12-31', later, same)
+    assert.deepEqual([await given(since[3]!), await given(since[4]!), await given(since[5]!)], [[], ['one', 'two'], []])
+  })
   test('after its time a day keeps a sum per bot and project, and what is private', async () => {
     const { store, text } = await make()
     const old = '2026-09-01'

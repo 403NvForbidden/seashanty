@@ -7,6 +7,7 @@ import { all } from './dom.ts'
 import type { ThemeParts } from './drawing.ts'
 import { botName } from './graph.ts'
 import { esc } from './parts.ts'
+import { botColours } from './shell-css.ts'
 import { words } from './words.ts'
 
 type Points = readonly (readonly [number, number])[]
@@ -17,7 +18,7 @@ const PICTURES: Record<Layout | Side, readonly [line: string, bots: Points, proj
   topdown: ['M22 6V10M8 14V10H36V14M22 10V14M8 20V25M22 20V25M36 20V25', [[22, 5]], [[3, 14], [17, 14], [31, 14]]],
   metro: ['M3 6H16L24 14H41M3 22H16L24 14M3 14H41', [[4, 6], [4, 14], [4, 22]], [[20, 11], [33, 11]]],
   islands: ['M11 9L16 9M33 19L28 19M11 20L15 20', [[8, 9], [36, 19], [8, 20]], [[16, 6], [18, 16], [30, 5]]],
-  tree: ['M9 6V22M9 13H22M9 22H22', [[9, 6]], [[22, 10], [22, 19]]],
+  tree: ['M19 6H34M19 14H34M19 23H34', [[12, 6], [12, 14]], [[7, 20]]],
   icons: ['M22 8L10 19M22 8L22 19M22 8L34 19', [[22, 7]], [[5, 18], [17, 18], [29, 18]]],
   line: ['M22 4V24', [[22, 5]], [[17, 11], [17, 20]]],
   timeline: ['M14 3V25M10 7H14M10 14H14M10 21H14M14 6V11M14 16V22', [[14, 4]], [[22, 6], [22, 16]]]
@@ -64,7 +65,7 @@ export function createGear(themes: readonly ThemeParts[], canChange: boolean, st
   const button = () =>
     opener?.isConnected
       ? opener
-      : (all('button[data-set="open"]').find((one) => one.getClientRects().length > 0) ?? null)
+      : (all('button[data-set="open"],button[data-more]').find((one) => one.getClientRects().length > 0) ?? null)
 
   type Choice = readonly [value: string, label: string, picture?: string]
   const group = (title: string, key: string, now: string, choices: readonly Choice[]) =>
@@ -134,7 +135,7 @@ export function createGear(themes: readonly ThemeParts[], canChange: boolean, st
       const theme = themes.find((one) => one.id === (isDeep ? 'sea' : look))!
       // In the dark its box would be the one of Sea: what else it sets tells them apart.
       const box = isDeep ? picture('topdown') : theme.box({ name: '', workspaces: 3 }, { w: 44, live: 1, slots: ['run', '', ''], name: false })
-      holder.attachShadow({ mode: 'open' }).innerHTML = `<style>${theme.css}
+      holder.attachShadow({ mode: 'open' }).innerHTML = `<style>${botColours}${theme.css}
 .th-${theme.id}.pv{all:initial;display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:var(--bg);color:var(--ink)}.pv svg{max-width:44px;max-height:32px}*{animation:none!important;transition:none!important}</style><div class="th-${theme.id} pv" data-mode="${dark || isDeep ? 'dark' : 'light'}" data-motion="off">${box}</div>`
     }
     pop.querySelector('details')?.addEventListener('toggle', (event) => {

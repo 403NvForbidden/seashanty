@@ -253,7 +253,8 @@ function goneEverywhere(values: readonly unknown[]): string | null {
   return null
 }
 
-export function parseWorktrees(stdout: string, places: Places = new Map()): ReadResult<WorkspaceRow[]> {
+/** `look` sees the rows as Orca gave them, once they are accepted: they hold conversation text, so it must not keep them. */
+export function parseWorktrees(stdout: string, places: Places = new Map(), look?: (rows: readonly unknown[]) => void): ReadResult<WorkspaceRow[]> {
   return parsed(stdout, (result) => {
     const scope = object(result.hostScope, 'hostScope')
     const covered = array(scope.hostIds, 'hostScope.hostIds')
@@ -267,6 +268,7 @@ export function parseWorktrees(stdout: string, places: Places = new Map()): Read
     all.refuseChanged()
     const gone = goneEverywhere(values)
     if (gone) throw new BadField(gone)
+    look?.(values)
     // totalCount is the number of rows before the limit.
     const incomplete = truncated || totalCount > values.length
     if (incomplete) return { status: 'partial', reason: 'truncated', data }
@@ -321,7 +323,8 @@ export function parseItemPage(stdout: string): ReadResult<ItemPage> {
 // ---- Running ----
 
 export interface Reader {
-  worktrees(): Promise<ReadResult<WorkspaceRow[]>>
+  /** `look`: see `parseWorktrees`. Not called when the read failed or came too late. */
+  worktrees(look?: (rows: readonly unknown[]) => void): Promise<ReadResult<WorkspaceRow[]>>
   /** Orca's id for a workspace of the last good read. It holds a path: only for opening it. */
   workspaceIdOf(workspaceKey: string): string | undefined
   bots(): Promise<ReadResult<BotRow[]>>
@@ -387,10 +390,10 @@ export function createReader(run: Run, baseEnv: Record<string, string | undefine
 
   let places: Places = new Map()
   return {
-    async worktrees() {
+    async worktrees(look) {
       const found: Places = new Map()
       const result = await read(['worktree', 'ps', '--limit', '300', '--json'], (stdout) =>
-        parseWorktrees(stdout, found)
+        parseWorktrees(stdout, found, look)
       )
       if (result.status !== 'failed') places = found
       return result

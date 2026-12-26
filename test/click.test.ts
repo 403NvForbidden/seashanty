@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assert, hostError, test } from 'orca/testing'
-import { isPageFolder, openPage, PAGE_FOLDER, parsePlaces, storageFile } from '../src/click.ts'
+import { isPageFolder, openPage, PAGE_FOLDER, placesIn, storageFile } from '../src/click.ts'
 import { workspaceKeyOf } from '../src/read.ts'
 import { COMMAND } from '../src/where.ts'
 import { PAGE_EXTENSION, PLUGIN_ID } from '../src/self.ts'
@@ -11,7 +11,7 @@ import { botId, fresh, sessionId, start, type World } from './world.ts'
 test('places: every form of a workspace id leads to one key; other hosts and odd rows are left out', () => {
   const agent = { orcaSessionId: sessionId(1), address: 'term_1' }
   const row = { hostId: 'local', worktreeId: 'r::/p', identity: { key: 'k' }, address: { worktree: 'form' }, agents: [agent] }
-  const read = (worktrees: unknown) => parsePlaces(JSON.stringify({ result: { worktrees } }))
+  const read = placesIn
   const { byKey, keys } = read([
     row,
     { ...row, hostId: 'ssh:x', worktreeId: 'other' },
@@ -25,7 +25,7 @@ test('places: every form of a workspace id leads to one key; other hosts and odd
   ])
   assert.deepEqual(byKey.get(key), { id: 'identity:k', botHome: false, addresses: new Map([[sessionId(1), 'term_1']]) })
   assert.equal(read([{ ...row, agents: [{ ...agent, address: '--flag' }] }]).byKey.get(key)!.addresses.size, 0)
-  for (const text of ['{', 'null', '{"result":3}']) assert.equal(parsePlaces(text).byKey.size, 0)
+  for (const none of [undefined, null, 3, {}]) assert.equal(read(none).byKey.size, 0)
   assert.equal(read('x').byKey.size, 0)
 })
 

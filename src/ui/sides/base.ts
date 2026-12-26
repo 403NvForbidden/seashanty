@@ -1,6 +1,6 @@
 // @ts-nocheck -- Untyped strings of HTML, checked in a browser by test/ui/drawings.test.ts.
-/* What the three sidebars share: where you are, containers, dots, the two buttons at the top right. */
-import { esc, kindOf } from '../parts.ts'
+/* What the sidebars that draw a tree share: where you are, containers, dots, the buttons at the top right. */
+import { esc, kindOf, renewButton } from '../parts.ts'
 import { words } from '../words.ts'
 
 const CSS=`
@@ -23,7 +23,7 @@ const CSS=`
 .sdx .sdx-n{position:absolute;left:28px;top:50%;transform:translateY(-50%);width:max-content;max-width:calc(100cqw - 32px);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:13px;line-height:16px;font-weight:600;text-align:left;color:var(--stop)}
 .sdx .sdx-n i{font-weight:400;color:var(--muted)}.sdx-d:hover .sdx-n{text-decoration:underline;text-underline-offset:3px}
 /* A session here is a filled shape: it takes a lighter one to look pale grey */
-:is(.th-grid,.th-workshop[data-mode=light]) .sdx :is(.t1-s,.t2-s,.t3-s:not(.t3-me))[data-k=done] :is(.t1-i,.t2-ic,.t3-i)>svg{opacity:.35}
+:is(.th-grid,.th-workshop[data-mode=light]) .sdx :is(.t2-s,.t3-s:not(.t3-me))[data-k=done] :is(.t2-ic,.t3-i)>svg{opacity:.35}
 @keyframes sdx-ping{0%{transform:scale(1);opacity:1}80%,100%{transform:scale(2.3);opacity:0}}
 .sdx-lone{position:relative;min-height:100%;display:grid;place-items:center;padding:56px 24px;color:var(--muted);text-align:center;background:var(--bg)}
 `;
@@ -35,13 +35,13 @@ const lock=()=>`<svg width="40" height="40" viewBox="0 0 20 20" role="img" aria-
 let played=new Set();
 const S={
   kind:(c,s)=>kindOf(s),
-  say:(c,s)=>esc(c.h.tip(s)),
+  say:(c,s,state='')=>esc(c.h.tip(s,state)),
   id:s=>s.id,
-  attrs:(c,s)=>`data-ses="${c.h.esc(s.name)}" data-sid="${c.h.esc(S.id(s))}" data-key="sd-${c.h.esc(S.id(s))}" data-k="${S.kind(c,s)}" title="${S.say(c,s)}" aria-label="${S.say(c,s)}"`,
+  attrs:(c,s,more='',name='',state='')=>`data-ses="${c.h.esc(s.name)}" data-sid="${c.h.esc(S.id(s))}" data-key="sd-${c.h.esc(S.id(s))}" data-k="${S.kind(c,s)}" title="${S.say(c,s,state)}${esc(more)}" aria-label="${name?esc(name):`${S.say(c,s)}${esc(more)}`}"`,
   dot:(c,s,x='',where='')=>`<button class="sdx-d" ${S.attrs(c,s)} ${x}>${S.kind(c,s)==='stop'?`${BARS}<b class="sdx-n">${esc(s.name)}${where&&` <i>${esc(where)}</i>`}</b>`:S.kind(c,s)==='fail'?CROSS:''}</button>`,
   // One cell for each workspace; the shell works out its state
   box:(c,p,bot,w)=>{const slots=c.h.slots(p,bot||null);return c.theme.box(c.h.project(p),{w,name:false,live:slots.filter(Boolean).length,slots})},
-  top:(c,bot)=>`<div class="sdx-top"><button data-full="${bot?esc(bot):''}" data-key="sd-full" aria-label="${words.fullPage}" title="${words.fullPage}">${FULL}</button><button data-set="open" data-key="gear-side" aria-label="${words.settings}" title="${words.settings}">${c.h.gear}</button></div>`,
+  top:(c,bot)=>`<div class="sdx-top">${c.h.canRenew?renewButton(c.h.isRenewing):''}<button data-full="${bot?esc(bot):''}" data-key="sd-full" aria-label="${words.fullPage}" title="${words.fullPage}">${FULL}</button><button data-set="open" data-key="gear-side" aria-label="${words.settings}" title="${words.settings}">${c.h.gear}</button></div>`,
   // A project the bot is only responsible for: just its name in the picture, the rest is in the hint
   duty:(c,e)=>e.thin?`data-thin title="${esc(c.h.why(e.edge||e))}" aria-label="${esc(c.h.why(e.edge||e))}"`:'',
   // A bot's picture: right click and Shift+F10 open the projects it is responsible for

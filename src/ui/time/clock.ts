@@ -33,8 +33,10 @@ export const brief = (ms: number): string => (ms < MINUTE ? words.time.seconds(M
 /** How long something waited: days first. */
 export function waited(ms: number): string {
   const days = Math.floor(ms / (24 * HOUR))
-  return days ? words.time.long(days, days < 3 ? Math.floor((ms % (24 * HOUR)) / HOUR) : 0) : words.time.len(ms)
+  return days ? words.time.long(days, Math.floor((ms % (24 * HOUR)) / HOUR)) : words.time.len(ms)
 }
+/** Of today the time, of another day its date. `from`: when today began. */
+export const whenOf = (time: number, from: number): string => (time >= from ? hm(time) : dayName(time))
 
 export interface Window {
   a: number

@@ -204,6 +204,76 @@ describe('the timeline in the plugin', () => {
     assert.ok(!(await readdir(w.root)).includes('timeline'))
   })
 
+  // Until 0.1.2 each of these answers was news, and the news made the page ask again: hundreds of commands a minute.
+  const cannotBePlaced: [string, (world: World) => void, (world: World, t: Awaited<ReturnType<typeof start>>) => unknown][] = [
+    ['the owner\'s changes cannot be read', (world) => world.storage.set('adjustments', 'broken'), (_, t) => t.worker.request('reset')],
+    ['the homes of the bots cannot be listed', (world) => (world.homesFail = true), (world) => (world.homesFail = false)],
+    ['Orca has no workspace', (world) => [world.spaces, world.rows, world.bots] = [[], [], []], (world) => (world.spaces = spaces())]
+  ]
+  for (const [why, breaks, repairs] of cannotBePlaced) {
+    test(`${why}: a page with the timeline asks once for each news, and that makes no news`, async () => {
+      const { w, t, day } = await ready(breaks)
+      /** Two pages: each asks for its day when it hears of another version. Stops after a while, to fail and not to hang. */
+      let heard = t.worker.posts.length
+      const follow = async () => {
+        let rounds = 0
+        for (; t.worker.posts.length > heard && rounds < 20; rounds++) {
+          heard = t.worker.posts.length
+          await Promise.all([day(), day()]).catch(() => undefined)
+          await t.settle()
+        }
+        return rounds
+      }
+      await t.hello()
+      await day().catch(() => undefined)
+      const before = w.commands.length
+      assert.ok(await follow() < 4)
+      assert.ok(w.commands.length - before <= 1 + 1 + w.bots.length, 'no more than one read of everything')
+      const quiet = w.commands.length
+      await Promise.all([day(), day()]).catch(() => undefined)
+      assert.equal(w.commands.length, quiet, 'asked again, and the clock stood still')
+
+      const minute = w.commands.length
+      await t.wait(60, async () => {
+        await t.hello()
+        await follow()
+      })
+      assert.ok(w.commands.length - minute <= 7 + 2 * (1 + w.bots.length), 'the rhythm of any open page')
+
+      await repairs(w, t)
+      await t.wait(11, async () => {
+        await t.hello()
+        await follow()
+      })
+      assert.deepEqual((await day()).private, [{ of: 'project', ...LOCKED, sessions: 1 }])
+      assert.ok((await day()).sessions.some((session) => session.name === 'open-name'))
+      assert.ok(!/secret-name/.test(JSON.stringify(await day())))
+    })
+  }
+
+  test('the homes can be listed again: the page has the whole day at its next question, not only with the next list of the bots', async () => {
+    const { w, t, day } = await ready((world) => (world.homesFail = true))
+    let heard = -1
+    /** Of the bots' own chats: whose home is whose is what is missing. */
+    let chats: string[] = []
+    const live = (seconds: number) => t.wait(seconds, async () => {
+      await t.hello()
+      if (t.worker.posts.length === heard) return
+      heard = t.worker.posts.length
+      chats = (await day()).sessions.flatMap(({ key, project }) => (project === null ? [key] : []))
+    })
+    await live(25)
+    assert.deepEqual(chats, [])
+    w.homesFail = false
+    await live(15)
+    assert.deepEqual(chats, [sessionId(7)])
+  })
+
+  test('asked for while Orca is read for the first time: the answer waits for it', async () => {
+    const { t, day } = await ready((world) => Object.assign(world, { takes: 2_000, listTakes: 3_000 }))
+    assert.ok((await t.during(day())).sessions.some((session) => session.name === 'open-name'))
+  })
+
   test("a bot that is new gets its home found, with every page closed", async () => {
     const { w, t, db, day } = await ready()
     await w.addBots([4])

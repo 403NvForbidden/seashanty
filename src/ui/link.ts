@@ -49,6 +49,8 @@ export interface Link {
   reset(): Promise<void>
   /** Ask again at once, after something this page did. */
   refresh(): Promise<void>
+  /** Has Orca read again, for a press. Resolves when what came of it is here. `false`: Orca did not answer. */
+  renew(): Promise<boolean>
   change(patch: Partial<Settings>): Promise<void>
   close(): void
 }
@@ -264,6 +266,12 @@ export function connect(plugin: Plugin, surface: Surface, onNews: (news: News) =
     async refresh() {
       wanted.add('snapshot').add('starts')
       await load()
+    },
+    async renew() {
+      const isOk = await plugin.request('refresh').then(({ ok }) => ok, () => false)
+      wanted.add('snapshot').add('starts')
+      if (visible) await load().catch(() => undefined)
+      return isOk
     },
     async change(patch) {
       const sent = ++settingsSent

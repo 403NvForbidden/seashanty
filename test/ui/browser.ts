@@ -70,7 +70,7 @@ export interface Browser {
   close(): void
 }
 
-const KEYS: Record<string, number> = { '+': 187, '-': 189, '0': 48, ArrowLeft: 37, Escape: 27, Tab: 9, Enter: 13, F10: 121, m: 77, ArrowDown: 40, ArrowRight: 39 }
+const KEYS: Record<string, number> = { '+': 187, '-': 189, '0': 48, ArrowLeft: 37, Escape: 27, Tab: 9, Enter: 13, F10: 121, m: 77, r: 82, ArrowDown: 40, ArrowRight: 39 }
 
 export function launch(path: string): Browser {
   const child = spawn(

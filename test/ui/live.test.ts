@@ -58,7 +58,7 @@ async function stage() {
 }
 const says = (page: Page, text: string) => page.until((wanted) => document.body.innerText.includes(wanted), text)
 
-const FACE = '#stage :is(.ck-root .ck-av,.t1-av) img'
+const FACE = '#stage :is(.ck-root .ck-av,.sc-face) img'
 /** What the bot in view looks like: `svg`, `letter`, or the colour of an upload. */
 const drawn = (each: Page) =>
   each.run(async (face) => {

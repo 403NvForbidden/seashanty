@@ -1,5 +1,10 @@
 // The page around the drawings: only the theme's colour variables. Resets are in `:where()`, so any
 // rule of a theme wins over them.
+/** Of the bots, in every theme: nine that differ, and none near red, amber or blue, which say what a session or an item needs. */
+export const botColours = `
+:where([data-mode=light]){--bot-main:#75473e;--bot-1:#6550bd;--bot-2:#404c6c;--bot-3:#0c6e76;--bot-4:#a3467f;--bot-5:#21593f;--bot-6:#7e4a9c;--bot-7:#5a6826;--bot-8:#66364c}
+:where([data-mode=dark]){--bot-main:#c0937a;--bot-1:#a797f5;--bot-2:#bac2e5;--bot-3:#4dbac0;--bot-4:#e08abd;--bot-5:#64aa85;--bot-6:#dba7f0;--bot-7:#b9c46a;--bot-8:#eab7cc}`
+
 export const shellCss = `
 /* The shell: only the theme's colour variables. The resets are in :where(), so any rule of a theme wins. */
 :root{--font:-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
@@ -9,6 +14,9 @@ export const shellCss = `
 [data-mode=light]{color-scheme:light}[data-mode=dark]{color-scheme:dark}
 /* Red only for what waits; the amber --wait only for "N for you" */
 :where([data-mode=light]){--stop:#d1242f}:where([data-mode=dark]){--stop:#ff6b6b}
+/* The amber of a bar, and the ground of the item that has waited longest and of where the owner is */
+:where([data-mode=light]){--amber:#d89527;--honey:#fff7e6;--sky:#e5f1fe}:where([data-mode=dark]){--amber:#eab359;--honey:#302921;--sky:#20364b}
+${botColours}
 *,*::before,*::after{box-sizing:border-box}
 html{background:var(--bg);scrollbar-gutter:auto}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/20px var(--font);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
@@ -43,6 +51,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/20px var(--font);f
 .stage{position:relative;flex:1 0 auto;min-width:0}
 :where(.stage>svg:first-child){position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:1}
 .ov-none{color:var(--muted);padding:80px 0;text-align:center}
+/* When the data was read, and the button beside it */
+.ov-end{display:flex;align-items:center;gap:6px}
+.ov-read{display:flex;align-items:center;margin-left:6px;font-size:13px;color:var(--muted);white-space:nowrap}
+.ov-renew{flex:none;width:24px;height:24px;display:inline-grid;place-items:center;border-radius:6px;color:var(--muted)}.ov-renew:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.ov-renew[aria-busy=true]{opacity:.55}[data-motion=on] .ov-renew[aria-busy=true]{opacity:1}[data-motion=on] .ov-renew[aria-busy=true]>svg{animation:ov-turn .9s linear infinite!important}
+@keyframes ov-turn{to{transform:rotate(360deg)}}
 .foot{margin-top:10px;font-size:12px;line-height:18px;color:var(--muted)}
 .key{display:flex;flex-wrap:wrap;gap:2px 20px}.key span{display:inline-flex;align-items:center;gap:7px}
 .ov-lock{display:inline-flex;align-items:center;gap:6px;min-height:24px}
@@ -53,10 +67,10 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/20px var(--font);f
 [data-view=side] .page{max-width:none;padding:0;min-height:0;display:block}
 [data-view=side] .frame{position:relative;width:100%;height:100vh;overflow:hidden auto;overscroll-behavior:contain}
 [data-view=side] .stage{width:100%;height:100%}
-[data-view=side] #gear-side{position:absolute;z-index:3;top:8px;right:8px}
+[data-view=side] #gear-side{position:absolute;z-index:3;top:8px;right:8px}[data-view=side] #renew-side{position:absolute;z-index:3;top:18px;right:52px}[hidden]#renew-side{display:none}
 
 /* Old data: the whole tree is grey, red and blue included */
-[data-stale],[data-stale] body,[data-stale] .sdx{--stop:var(--muted)!important;--run:var(--muted)!important;--watch:var(--muted)!important;--done:var(--muted)!important;--wait:var(--muted)!important}
+[data-stale],[data-stale] body,[data-stale] .sdx{--stop:var(--muted)!important;--run:var(--muted)!important;--watch:var(--muted)!important;--done:var(--muted)!important;--wait:var(--muted)!important;--amber:var(--muted)!important;--honey:transparent!important}
 [data-stale] .stage{filter:grayscale(1);opacity:.72}
 .ov-old{color:var(--ink);font-weight:600}
 
@@ -114,7 +128,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/20px var(--font);f
 #ov-more{position:fixed;z-index:40;width:24px;height:24px;display:grid;place-items:center;border-radius:5px;background:var(--panel);color:var(--ink);box-shadow:0 0 0 1px var(--hair)}
 #ov-toast{position:fixed;z-index:60;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100vw - 32px);display:flex;align-items:center;gap:16px;padding:8px 8px 8px 16px;border-radius:8px;background:var(--ink);color:var(--bg);font-size:13px}
 #ov-toast button{min-height:28px;padding:0 10px;border-radius:5px;font-weight:600;text-decoration:underline;text-underline-offset:4px;white-space:nowrap}
-#ov-toast button:focus-visible{outline-color:var(--bg)}
+#ov-toast.done{opacity:0}#ov-toast button:focus-visible{outline-color:var(--bg)}
 .ov-q{display:flex;scroll-margin-bottom:12px;flex-wrap:wrap;gap:6px;margin-top:8px;font-size:13px;line-height:18px}.ov-q p{flex:1 0 100%;margin:0}.ov-q button{min-height:28px;padding:0 10px;border:1px solid var(--hair);border-radius:5px;font-size:13px}.ov-q button:hover{border-color:var(--ink)}
 .ov-hid{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;min-height:28px;overflow-wrap:anywhere}
 .ov-hid button{min-height:28px;padding:0 8px;border:1px solid var(--hair);border-radius:5px;font-size:12px;flex:none}
@@ -130,12 +144,18 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/20px var(--font);f
 [data-paused] *,[data-paused] *::before,[data-paused] *::after{animation-play-state:paused!important}
 [data-motion=off] *,[data-motion=off] *::before,[data-motion=off] *::after{animation:none!important;transition:none!important}
 
+.ov-read .brief{display:none}
+@media (max-width:1100px){.ov-read .long{display:none}.ov-read .brief{display:inline}}
 @media (max-width:899px){.top{align-items:flex-start}.key{gap:0 10px}.key span{gap:5px}.key svg{width:20px}}
 @media (max-width:640px){
   .page{padding:12px 16px}
   .top{flex-direction:column-reverse;align-items:stretch;flex-wrap:nowrap}.ov-c{flex-wrap:wrap}.tabs{flex:1}.tabs button{flex:1;height:44px;text-align:center}
   .ov-gear{width:44px;height:44px}:is(.top,.foot) .link,.ov-lock,.ov-list button,.ov-menu button,.ov-hid button,.ov-q button,#ov-toast button,#stage .ov-hang{min-height:44px}:is(.ov-motion,.ov-mode,.ov-language,.ov-times) button{height:44px}#ov-more{width:44px;height:44px}
 }
+/* The sidebar is narrow, but no telephone: a row there is 28 px high */
+body[data-view=side] #ov-more{width:24px;height:24px}
+/* No room beside the switches: at the end of the lines under them, so that the drawing keeps its height */
+@media (max-width:360px){[data-look=map] .top{position:relative}[data-look=map] .ov-read{position:absolute;right:0;bottom:0;margin:0;font-size:12px}[data-look=map] .sub{padding-right:62px}}
 @media (max-width:480px){.ov-c{gap:4px}.tabs{flex:1 1 auto}.tabs button{padding:0 2px;font-size:12px}}
 
 /* The chosen row has a ground, so its red is darker to reach a contrast of 4.5 */

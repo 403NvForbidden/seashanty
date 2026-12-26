@@ -9,7 +9,7 @@
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { OpenSpan, SourceName, Span, TurnBy } from '../protocol.ts'
+import type { OpenSpan, SourceName, Span, TurnBy, WaitEnd } from '../protocol.ts'
 import { cleanSessionName } from '../model.ts'
 import { AGENT } from '../read.ts'
 import { merge } from './day.ts'
@@ -109,6 +109,7 @@ export const SQL = {
   threads: `SELECT dispatch_id, created_at, answered_at, closed_at FROM question_threads`,
   closings: `SELECT owner_dispatch_id AS id, release_completed_at AS at FROM worker_terminal_resources WHERE release_completed_at IS NOT NULL`,
   statuses: `SELECT id, item_uid, created_at, json_extract(data, '$.to') AS status FROM item_events WHERE kind = 'status' AND id > ? ORDER BY id`,
+  enders: `SELECT id, json_extract(actor, '$.kind') AS sender FROM item_events WHERE kind = 'status' AND id > ?`,
   items: `SELECT uid, number, owner_bot_id FROM items`,
   title: `SELECT title FROM items WHERE number = ?`,
   linked: `SELECT i.number, l.ref FROM item_links l JOIN items i ON i.uid = l.item_uid WHERE l.kind = 'dispatch'`
@@ -148,6 +149,8 @@ export interface Wait {
   bot: string
   start: number
   end: number | null
+  /** Who ended it, when Orca says so. */
+  by?: WaitEnd
 }
 /**
  * `ok`. `empty`: Orca has not begun with it yet, so there is nothing to miss. `changed`: a table or field is gone,
@@ -324,6 +327,8 @@ export class OrcaTimes {
   /** By dispatch: when the terminal of the one that got it was closed. Not in the files: Orca keeps it. */
   closings: ReadonlyMap<string, number> = new Map()
   private readonly dispatched = new Map<string, Work>()
+  /** By session, and by the id of the hand-out. */
+  private readonly handed = new Map<string, Map<string, Dispatch>>()
   /** By session: the workspace it was sent to work in. */
   private readonly sentTo = new Map<string, string>()
   /** By item: the dispatches it is about. */
@@ -361,6 +366,10 @@ export class OrcaTimes {
   }
   agentOf = (session: string): string => this.chats.get(session)?.agent ?? this.agents.get(session) ?? ''
   workspaceSentTo = (session: string): string | undefined => this.sentTo.get(session)
+  /** Who got it, as Orca has it now. `null`: nobody yet, or it has no record of it. */
+  receiverOf = (id: string): string | null => this.dispatched.get(id)?.session ?? null
+  /** Everything that was ever handed to this session, as far as Orca has it. */
+  handedTo = (session: string): readonly Dispatch[] => [...(this.handed.get(session)?.values() ?? [])]
   /** The work of an item: every dispatch it is about, `null` for one Orca forgot. */
   workOfItem = (item: number): (Work | null)[] =>
     (this.itemLinks.get(item) ?? []).map((ref) => this.dispatched.get(ref) ?? null)
@@ -368,9 +377,12 @@ export class OrcaTimes {
   covers = (session: string): boolean =>
     (this.states.turns.state === 'ok' && this.places.has(session)) || (this.states.terminals.state === 'ok' && this.terminals.has(session))
 
+  /** Items or work handed out changed with the last look: also what comes out of no line, such as a title or a link. */
+  isOther = false
   async look(): Promise<Look> {
     const look: Look = { turns: [], dispatches: [], waits: [], running: { turns: [], dispatches: [], waits: [] } }
     this.breath = performance.now()
+    this.isOther = false
     // Work handed out first: it says who made the workspaces that are gone.
     await this.source('dispatches', async () => look.dispatches.push(...(await this.readDispatches())))
     await this.source('turns', async () => look.turns.push(...(await this.readChats())))
@@ -478,7 +490,9 @@ export class OrcaTimes {
   private async changed(names: readonly (keyof typeof FILES)[]): Promise<{ isNew: boolean; done: () => void }> {
     const stamp = await this.stampOf(names)
     const key = names.join()
-    return { isNew: this.stamps.get(key) !== stamp, done: () => void this.stamps.set(key, stamp) }
+    const isNew = this.stamps.get(key) !== stamp
+    if (isNew && names.some((name) => name === 'items' || name === 'mail')) this.isOther = true
+    return { isNew, done: () => void this.stamps.set(key, stamp) }
   }
 
   // ---- Chats ----
@@ -736,6 +750,10 @@ export class OrcaTimes {
           id, session: textOf(row.session), workspace, creator, start: start!, end: end === null ? null : Math.max(end, start!),
           ok: row.status !== 'failed' && row.status !== 'circuit_broken', again: row.follows !== null, asks: asks.get(id) ?? []
         }
+        // Orca can write it down first, and who gets it only later.
+        const before = this.dispatched.get(id)?.session ?? null
+        if (before !== null && before !== dispatch.session) this.handed.get(before)?.delete(id)
+        if (dispatch.session !== null) this.handed.set(dispatch.session, (this.handed.get(dispatch.session) ?? new Map<string, Dispatch>()).set(id, dispatch))
         this.dispatched.set(id, dispatch)
         if (dispatch.session !== null && workspace !== null) this.sentTo.set(dispatch.session, workspace)
         if (end === null) going.push(dispatch)
@@ -776,6 +794,7 @@ export class OrcaTimes {
       const linked = new Map<number, string[]>()
       for (const row of db!.prepare(SQL.linked).all()) linked.set(numberOf(row.number), [...(linked.get(numberOf(row.number)) ?? []), String(row.ref)])
       const events = db!.prepare(SQL.statuses).all(this.lastEvent)
+      const enders = endersIn(db!, this.lastEvent)
       for (const row of events) {
         fields.note('item_events.created_at', isTime(row.created_at))
         fields.note('item_events.data.to', typeof row.status === 'string')
@@ -793,13 +812,28 @@ export class OrcaTimes {
         } else if (since !== undefined) {
           this.waiting.delete(uid)
           const item = items.get(uid)
-          if (item && row.created_at >= since) found.push({ ...item, start: since, end: row.created_at })
+          if (item && row.created_at >= since) found.push({ ...item, start: since, end: row.created_at, ...enders(row.id, row.status) })
         }
       }
       this.open = [...this.waiting].flatMap(([uid, start]) => (items.has(uid) ? [{ ...items.get(uid)!, start, end: null }] : []))
     })
     done()
     return found
+  }
+}
+
+/** Who changed the status of an item. Not every Orca notes it: without that a wait only does not say who ended it. */
+function endersIn(db: Database, after: number): (event: unknown, status: unknown) => { by?: WaitEnd } {
+  try {
+    const found = new Map(db.prepare(SQL.enders).all(after).map((row) => [row.id, row.sender]))
+    return (event, status) => {
+      const sender = found.get(event)
+      // An answer sets the bot to work. Cancelled, done or put back by the owner it is closed, and nobody answered.
+      return sender === 'owner' ? { by: status === 'working' ? 'owner' : 'closed' } : sender === 'bot' ? { by: sender } : {}
+    }
+  } catch (error) {
+    if (stateOf(error).state !== 'changed') throw error
+    return () => ({})
   }
 }
 

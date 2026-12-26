@@ -12,7 +12,7 @@ import {
   openPage,
   openPlace,
   openSession,
-  parsePlaces,
+  placesIn,
   storageFile,
   userDataOf,
   type Place,
@@ -25,13 +25,15 @@ import {
   applyNewBot,
   applyUnread,
   applyWorktrees,
-  buildSnapshot,
   cleanLabel,
   createOverview,
   dutyKey,
   emptyAdjustments,
+  isBotNews,
+  lastingStarts,
   markAllViewed,
   markViewed,
+  nextSnapshot,
   parseAdjustments,
   privateBots,
   startsAfter,
@@ -71,6 +73,8 @@ const CLOSED_MS = 30_000
 const SLOW_MS = 60_000
 /** From the end of a read to one that an event brings forward. */
 const EARLY_GAP_MS = 5_000
+/** From the end of a round by hand to the next one: a press before that has its answer already. */
+const REFRESH_GAP_MS = 2_000
 /** A page says hello every 10 s; one that misses two is gone without a goodbye. */
 const PAGE_GONE_MS = 25_000
 /** Of the 1 MiB an answer may have. */
@@ -256,11 +260,18 @@ export class Backend {
   private slowRound = 0
   private slowReading: Promise<void> | null = null
   private lastSlow = -Infinity
+  private refreshing: Promise<boolean> | null = null
+  private refreshed = { at: -Infinity, isOk: false }
   /** The bots' homes there were when the bots were last listed. `null`: nobody knew then. */
   private listedHomes: ReadonlySet<string> | null = null
+  /** How many items of each bot Orca counts, and when it was asked. */
+  private counted: Known['counted'] | null = null
+  /** The version the pages heard of last. */
+  private told = -1
+  /** When a page last asked for a day. */
+  private dayAsked = -Infinity
   private bots: { result: ReadResult<BotRow[]>; needsYou: Record<string, ReadResult<number>> } | null = null
 
-  private rawWorktrees = ''
   private places: Places = noPlaces()
   private spots = new Map<string, Spot>()
   private homes = new Map<string, Home>()
@@ -283,18 +294,16 @@ export class Backend {
   private readonly pictures = new Map<string, { svg: string }>()
 
   private queue: Promise<unknown> = Promise.resolve()
-  private lastLog = ''
+  /** What storage has of `lastingStarts`, as far as this worker wrote it. */
+  private startsSaved: string | null = null
+  /** The last code logged, by what failed. */
+  private readonly said = new Map<string, string>()
   private stopped = false
 
   constructor(orca: OrcaWorkerApi, deps: Deps) {
     this.orca = orca
     this.deps = deps
-    this.reader = createReader(async (command) => {
-      const outcome = await deps.run(command)
-      // Not what comes after the time limit: nobody would take it away again.
-      if (outcome.kind === 'ok' && command.args[0] === 'worktree' && !command.signal.aborted) this.rawWorktrees = outcome.stdout
-      return outcome
-    }, deps.env, deps.where)
+    this.reader = createReader(deps.run, deps.env, deps.where)
     this.timeline = deps.timeline
       ? new Timeline({
           ...deps.timeline, orca: userDataOf(deps.env), now: deps.now, elapsed: deps.elapsed, log: (code) => orca.log(code), sqlite: loadSqlite
@@ -367,6 +376,10 @@ export class Backend {
       await ready()
       return this.setSettings(input?.patch)
     })
+    panels.handle('refresh', async () => {
+      await ready()
+      return { ok: await this.refresh() }
+    })
     panels.handle('focus', async (input) => {
       await ready()
       return this.focus(input?.workspaceId)
@@ -376,10 +389,8 @@ export class Backend {
       const day = parseDay(input?.day)
       if (day === null) throw badInput('day')
       if (!this.timeline) throw refuse('unavailable', 'no timeline is kept here')
-      if (!this.isPlaced()) {
-        await this.read()
-        await this.readSlow()
-      }
+      this.dayAsked = this.deps.elapsed()
+      if (!this.isPlaced()) await this.findPlaces()
       return this.timeline.day(day, this.known(), this.ignored).catch(() => {
         // Its message may name a path.
         throw refuse('unavailable', 'the times could not be read')
@@ -510,31 +521,44 @@ export class Backend {
     return this.inTurn(async () => {
       if (this.state.adjustments) return
       const adjustments = parseAdjustments(await this.orca.storage.get('adjustments'))
+      this.fine('adjustments')
       if (!adjustments) return
       this.state = applyAdjustments(this.state, adjustments)
       this.post(['snapshot', 'adjustments'])
-    }).catch(() => this.log('storage-not-read'))
+    }).catch(() => this.log('storage-not-read', 'adjustments'))
   }
 
+  /** Only what a restart would miss: most reads bring nothing but another time. */
   private saveStarts(): void {
-    void this.inTurn(() => this.orca.storage.set('starts', plain(storedStarts(this.state.starts)))).catch(() =>
-      this.log('storage-not-written')
-    )
+    void this.inTurn(async () => {
+      const starts = storedStarts(this.state.starts)
+      const lasting = JSON.stringify(lastingStarts(starts))
+      if (lasting === this.startsSaved) return
+      // When it fails nobody knows what is there: the next read writes again.
+      this.startsSaved = null
+      await this.orca.storage.set('starts', plain(starts))
+      this.startsSaved = lasting
+      this.fine('starts')
+    }).catch(() => this.log('storage-not-written', 'starts'))
   }
 
   private needLoaded(): void {
     if (!this.loaded) throw refuse('unavailable', 'the stored settings could not be read')
   }
 
-  /** Once per change, not once per round. */
-  private log(code: string): void {
-    if (code !== this.lastLog) this.orca.log(code)
-    this.lastLog = code
+  /** Once per change, not once per round. `about` is what failed: it is said again only after it went well once. */
+  private log(code: string, about = 'other'): void {
+    if (code !== this.said.get(about)) this.orca.log(code)
+    this.said.set(about, code)
+  }
+  private fine(about: string): void {
+    this.said.delete(about)
   }
 
   // ---- Telling the pages ----
 
   private post(what: ChangedWhat[]): void {
+    this.told = this.state.version
     this.orca.panels.post('changed', { run: this.runId, version: this.state.version, what })
     void this.updateStatusBar()
   }
@@ -564,16 +588,17 @@ export class Backend {
     this.statusShown = text + tooltip
     try {
       await this.orca.host.call('statusBar.update', { id: STATUS_ITEM, text, tooltip })
+      this.fine('status-bar')
     } catch {
       // Tried again with the next change.
       this.statusShown = null
-      this.log('status-bar-not-updated')
+      this.log('status-bar-not-updated', 'status-bar')
     }
   }
 
   private snapshot(): Snapshot {
     if (this.snapshotOf?.state !== this.state) {
-      this.snapshotOf = { state: this.state, snapshot: buildSnapshot(this.state) }
+      this.snapshotOf = { state: this.state, snapshot: nextSnapshot(this.state, this.snapshotOf) }
     }
     return this.snapshotOf.snapshot
   }
@@ -640,18 +665,16 @@ export class Backend {
     if (!this.state.adjustments) await this.loadAdjustments()
 
     const round = ++this.round
-    this.rawWorktrees = ''
-    const result = withoutPageFolder(await this.reader.worktrees(), this.reader, this.earlierPages)
-    const raw = this.rawWorktrees
-    this.rawWorktrees = ''
+    let places = noPlaces()
+    const result = withoutPageFolder(await this.reader.worktrees((rows) => (places = placesIn(rows))), this.reader, this.earlierPages)
     if (this.stopped) return false
     const before = this.state.starts
     this.state = applyWorktrees(this.state, result, { round, readAt, intervalMs })
     this.isAnswered = result.status !== 'failed'
     if (result.status === 'failed') this.log(`read-failed ${result.reason} ${result.field ?? ''}`.trim())
     else {
-      this.lastLog = ''
-      this.keepPlaces(result.data, parsePlaces(raw))
+      this.fine('other')
+      this.keepPlaces(result.data, places)
       this.isEmpty = result.status === 'complete' && this.places.byKey.size === 0
       this.timeline?.watch([...result.data.flatMap((row) => row.sessions.map((session) => ({
         session: session.key, workspace: this.reader.workspaceIdOf(row.key) ?? '', working: session.mainState === 'working'
@@ -660,7 +683,7 @@ export class Backend {
       const unknown = this.homelessKeys()
       if (this.timeline && this.homesRead && unknown && unknown !== this.homesAsked) {
         this.homesAsked = unknown
-        void this.readHomes().catch(() => this.log('homes-not-read'))
+        void this.readHomes().catch(() => this.log('homes-not-read', 'homes'))
       }
     }
     this.saveStarts()
@@ -695,7 +718,7 @@ export class Backend {
       for (const { key, name, agent } of row.sessions) {
         if (isPrivate) this.secretHere.set(hashOf(key), `${row.projectKey}::`)
         else {
-          this.secretHere.delete(hashOf(key))
+          if (this.secretHere.size > 0) this.secretHere.delete(hashOf(key))
           this.here.set(key, { name, agent, bot: row.ownerBotId, workspace })
         }
       }
@@ -733,6 +756,20 @@ export class Backend {
     const { status } = this.snapshot()
     // The adjustments say which bots are only for private projects.
     return this.loaded && this.homesRead && this.state.adjustments !== null && this.places.byKey.size > 0 && (status === 'ok' || status === 'stale')
+  }
+  /**
+   * For a page that asks for a day before that. Every read is news, and with news a page asks for its day again: so
+   * this waits for what is being read and asks for what nobody asked for yet, but never sooner than the rhythm would. What
+   * needs no command is tried each time.
+   */
+  private async findPlaces(): Promise<void> {
+    const now = this.deps.now()
+    if (now - this.lastRead >= OPEN_MS) void this.read()
+    await this.reading
+    if (now - this.lastSlow >= SLOW_MS) void this.readSlow()
+    await this.slowReading
+    if (this.loaded && !this.state.adjustments) await this.loadAdjustments()
+    if (!this.homesRead) await this.readHomes().catch(() => this.log('homes-not-read', 'homes'))
   }
   private homelessKeys(): string {
     const known = new Set([...this.homes.values()].map((home) => this.places.keys.get(home.workspaceId)))
@@ -781,6 +818,8 @@ export class Backend {
       locked,
       lockedBots,
       near: this.near,
+      ...(this.counted ? { counted: this.counted } : {}),
+      choices: JSON.stringify([owners, [...this.spots].map(([key, { ownerBotId }]) => [key, ownerBotId]), [...this.homes.keys()]]),
       discreet: new Set(this.snapshot().projects.flatMap((project) => (project.private ? project.responsible : []))),
       sessions: this.here,
       chosen: (session) => {
@@ -792,7 +831,7 @@ export class Backend {
 
   private readSlow(): Promise<void> {
     this.slowReading ??= this.readSlowOnce()
-      .catch(() => this.log('bots-read-broke'))
+      .catch(() => this.log('bots-read-broke', 'bots'))
       .finally(() => {
         this.slowReading = null
       })
@@ -809,19 +848,28 @@ export class Backend {
     // The first picture does not wait for the counts: they read "?" for a moment.
     if (!before && result.status !== 'failed') this.applyBots(result, {})
     const listed = result.status === 'failed' ? (before ?? []) : result.data
-    this.applyBots(result, await this.reader.needsYou(listed.map((bot) => bot.id)))
-    if (result.status === 'failed') this.log(`bots-failed ${result.reason} ${result.field ?? ''}`.trim())
+    const at = this.deps.now()
+    const needs = await this.reader.needsYou(listed.map((bot) => bot.id))
+    this.counted = { at, by: new Map(Object.entries(needs).flatMap(([bot, count]) => (count.status === 'complete' ? [[bot, count.data] as const] : []))) }
+    this.applyBots(result, needs)
+    if (result.status === 'failed') this.log(`bots-failed ${result.reason} ${result.field ?? ''}`.trim(), 'bots')
+    else this.fine('bots')
     const idsOf = (bots: readonly BotRow[] | null) => (bots ?? []).map((bot) => bot.id).join()
     if (idsOf(before) !== idsOf(this.state.bots)) this.post(['avatars'])
     // Which folders are bot homes comes with the workspaces.
     await this.reading
-    await this.readHomes().catch(() => this.log('homes-not-read'))
+    await this.readHomes().catch(() => this.log('homes-not-read', 'homes'))
   }
 
   private applyBots(result: ReadResult<BotRow[]>, needsYou: Record<string, ReadResult<number>>): void {
     if (this.stopped) return
     this.bots = { result, needsYou }
-    this.state = applyBots(this.state, result, needsYou, ++this.slowRound)
+    const next = applyBots(this.state, result, needsYou, ++this.slowRound)
+    // The same as a minute ago says nothing about the time of the picture either. Only the timeline has a use for it: it
+    // looks for its day with every version.
+    const isTold = this.state.version === this.told && !isBotNews(this.state, next)
+    if (isTold && this.deps.elapsed() - this.dayAsked > PAGE_GONE_MS) return
+    this.state = next
     this.post(['snapshot'])
   }
 
@@ -836,6 +884,7 @@ export class Backend {
       const file = await readBotFile(folder.path)
       if (file && isId(file.id)) homes.set(file.id, { workspaceId: folder.id, path: folder.path, avatar: file.avatar })
     }
+    this.fine('homes')
     this.homesRead = this.places.byKey.size > 0 || this.isEmpty
     const changed =
       homes.size !== this.homes.size || [...homes].some(([id, home]) => home.avatar !== this.homes.get(id)?.avatar)
@@ -843,6 +892,32 @@ export class Backend {
     const before = this.state
     this.state = applyUnread(before, this.unreadBots())
     if (changed || this.state !== before) this.post([...(changed ? ['avatars' as const] : []), ...(this.state === before ? [] : ['snapshot' as const])])
+  }
+
+  // ---- By hand ----
+
+  /** Everything at once: sessions, bots, items, the bots' folders and faces, and the times. Whoever presses meanwhile joins it. */
+  private refresh(): Promise<boolean> {
+    if (this.deps.elapsed() - this.refreshed.at < REFRESH_GAP_MS) return Promise.resolve(this.refreshed.isOk)
+    this.refreshing ??= this.refreshOnce()
+      .catch(() => false)
+      .then((isOk) => {
+        this.refreshed = { at: this.deps.elapsed(), isOk }
+        this.refreshing = null
+        return isOk
+      })
+    return this.refreshing
+  }
+  private async refreshOnce(): Promise<boolean> {
+    // Each joins the reading that is under way, and the normal rhythm goes on from it.
+    const [isOk] = await Promise.all([this.read(), this.readSlow()])
+    if (this.stopped) return false
+    if (this.isPlaced()) await this.timeline?.refresh(this.known())
+    this.pictures.clear()
+    // Another version, also when nothing changed: then the time of the data still does.
+    this.state = { ...this.state, version: this.state.version + 1 }
+    this.post(['snapshot', 'avatars'])
+    return isOk
   }
 
   /** Only while a page is open: with all closed, 30 s are enough for the status bar. */
@@ -895,7 +970,7 @@ export class Backend {
 
   private async avatars(botIds: unknown): Promise<Record<string, AvatarAnswer>> {
     if (!Array.isArray(botIds) || botIds.length > 200 || !botIds.every(isId)) throw badInput('botIds')
-    if (botIds.some((id) => !this.homes.has(id))) await this.readHomes().catch(() => this.log('homes-not-read'))
+    if (botIds.some((id) => !this.homes.has(id))) await this.readHomes().catch(() => this.log('homes-not-read', 'homes'))
     const answer: Record<string, AvatarAnswer> = {}
     let bytes = 0
     for (const id of new Set<string>(botIds)) {
@@ -911,13 +986,13 @@ export class Backend {
   private async upload(input: PluginRequests['upload']['input']): Promise<UploadAnswer> {
     const { bot, code, part } = input ?? {}
     if (!isId(bot) || uploadCode(`upload:${code}`) === null || !isCount(part)) throw badInput('upload')
-    if (!this.homes.has(bot)) await this.readHomes().catch(() => this.log('homes-not-read'))
+    if (!this.homes.has(bot)) await this.readHomes().catch(() => this.log('homes-not-read', 'homes'))
     const home = this.homes.get(bot)
     if (!home) return { missing: 'no-home' }
     const found = uploadCode(home.avatar) === code ? await readUpload(home.path, code) : { missing: 'changed' }
     if ('missing' in found) {
       // Perhaps it was replaced a moment ago: then the pages hear of the new one now.
-      if (found.missing === 'changed') void this.readHomes().catch(() => this.log('homes-not-read'))
+      if (found.missing === 'changed') void this.readHomes().catch(() => this.log('homes-not-read', 'homes'))
       return { missing: found.missing }
     }
     const from = part * UPLOAD_PART
@@ -1167,6 +1242,8 @@ export class Backend {
       // If the file was damaged meanwhile, this write began a new one: they must not be missing in it.
       const { adjustments } = this.state
       if (adjustments) await this.store('adjustments', adjustments).catch(() => undefined)
+      this.startsSaved = null
+      this.saveStarts()
       const list = (settings: Settings) => JSON.stringify(settings.privateProjects)
       if (list(before) !== list(next)) {
         this.lockAgain()

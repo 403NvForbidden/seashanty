@@ -4,7 +4,7 @@ import { esc } from '../parts.ts'
 import { words } from '../words.ts'
 import { busy, straight, type Axis } from './axis.ts'
 import { brief, dayName, dayOf, hm, ticks } from './clock.ts'
-import { CHIP, chip, liveOf, runner, type Paint } from './pieces.ts'
+import { CHIP, chip, folds, liveOf, runner, type Paint } from './pieces.ts'
 import { clip, lengthOf, merge, minus, MINUTE } from './scope.ts'
 import { avatar, boxOf, colour, rope, sign, widthOf } from './sheet.ts'
 import { strands, within, type Work } from './shown.ts'
@@ -69,9 +69,9 @@ export function drawSession(paint: Paint, work: Work): void {
   const isClosed = closed !== null && closed >= b - MINUTE && closed < day.to
 
   // ---- What it is, whose, and the sums ----
-  const big = isNarrow ? 56 : 92
-  const kind = real && shown.window.isNow && !ctx.old ? real.kind : runs ? 'run' : 'done'
-  sheet.add(`<span class="pic">${sign(ctx, { ...work, kind }, big)}</span>`, { x: 0, y: 4 })
+  const big = 48
+  const { kind } = work
+  sheet.add(`<span class="pic">${sign(ctx, { ...work, kind }, big)}</span>`, { x: 0, y: 6 })
   const from = (today[0] ?? jobs.at(-1))?.bot
   const owner = from ? shown.botLabel(from) : ''
   const sender = from ? T.sentBy(owner, `<b>${esc(owner)}</b>`) : isOlder ? T.sentEarlier : T.sentByNobody
@@ -87,12 +87,12 @@ export function drawSession(paint: Paint, work: Work): void {
     isNarrow ? { x: 0, y: 0, w: W } : { right: 0, y: 8 }
   )
   const head = sheet.add(
-    `<div class="say"><b style="font-size:${isNarrow ? 18 : 23}px;line-height:${isNarrow ? 24 : 30}px;display:block;overflow-wrap:anywhere">${esc(work.name)}</b><div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:8px">${face}<span>${sender}</span><span class="pic" style="margin-left:14px">${boxOf(ctx, work.project ?? '', 58, false)}</span><b>${esc(work.project)}</b></div></div>`,
+    `<div class="say"><b style="font-size:18px;line-height:24px;display:block;overflow-wrap:anywhere">${esc(work.name)}</b><div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:8px">${face}<span>${sender}</span><span class="pic" style="margin-left:14px">${boxOf(ctx, work.project ?? '', 58, false)}</span><b>${esc(work.project)}</b></div></div>`,
     { x: left, y: 8, w: isNarrow ? W - left : Math.min(560, W - sums.offsetWidth - 32) - left }
   )
   const under = Math.max(big + 4, head.offsetHeight + 8) + (isNarrow ? 14 : 4)
   if (isNarrow) sums.style.top = `${under}px`
-  let down = isNarrow ? under + sums.offsetHeight + 10 : Math.max(92, under)
+  let down = isNarrow ? under + sums.offsetHeight + 10 : Math.max(78, under)
   const listed = canChange && real
   sheet.add(
     listed ? `<button class="link" data-tl="open:${esc(work.key)}" data-key="tl-open" style="font-size:13px;font-weight:600">${T.goTo}</button>` : `<span class="m">${real ? '' : T.goneSession}</span>`,
@@ -102,6 +102,8 @@ export function drawSession(paint: Paint, work: Work): void {
   const twin = shown.whole.find((one) => one.key === work.key && one.id !== work.id && one.projectId !== null)
   if (twin) sheet.add(`<button class="link" data-tl="session:${esc(twin.id)}" data-key="tl-twin" style="font-size:13px">${esc(T.alsoIn(twin.project!))}</button>`, { x: (isNarrow ? 0 : left) + 150, y: down })
   down += 36
+  sheet.el('--queue', `${down}px`)
+  down += 16
 
   // ---- The line ----
   const share = runs && real && !isNarrow ? 190 : isNarrow ? 8 : 100
@@ -201,16 +203,19 @@ export function drawSession(paint: Paint, work: Work): void {
   const rounds: Round[] = today.length
     ? today.map((job, i) => ({ given: job, a: job.out, b: job.back ?? today[i + 1]?.out ?? b, next: today[i + 1]?.out ?? null }))
     : spans.map(([p, q], i) => ({ given: null, a: p, b: q, next: spans[i + 1]?.[0] ?? null }))
-  const some = rounds.slice(0, ROUNDS)
+  // The latest are there at once: one of them may still be open. The others are a number until somebody opens them.
+  const hidden = ctx.h.isOpen('tl|rounds') ? 0 : Math.max(0, rounds.length - ROUNDS)
+  const some = rounds.slice(hidden)
   const inside = (round: Round) => clip(spans, round.a - 5000, round.next === null ? b + MINUTE : round.next - 5000)
   const longest = Math.max(1, ...some.map((round) => lengthOf(inside(round))))
   const columns = isNarrow ? 1 : Math.min(4, Math.max(some.length, 1))
   const width = isNarrow ? W : W / columns - 44
   let at = y + TALL / 2 + 66
+  if (rounds.length > ROUNDS) at = folds(paint, at - 8, [{ name: 'rounds', say: T.moreRounds(rounds.length - ROUNDS) }]) + 8
   for (let row = 0; row * columns < some.length; row++) {
     let high = 0
     some.slice(row * columns, (row + 1) * columns).forEach((round, i) => {
-      const n = row * columns + i
+      const n = hidden + row * columns + i
       const time = lengthOf(inside(round))
       const asked = asks.filter(([when]) => when >= round.a && when < (round.next ?? Infinity))
       const isOn = (runs || isOpen) && round.next === null && (round.given === null || round.given.back === null)
@@ -235,10 +240,6 @@ export function drawSession(paint: Paint, work: Work): void {
       if ((waited > 0 || missing > gap / 2) && gap > 0 && !isNarrow && !isBlank) sheet.add(`<div class="m" style="text-align:center;line-height:15px">${between}</div>`, { x: i * (width + 44) + width, y: at + 26, w: 44 })
     })
     at += high + 26
-  }
-  if (rounds.length > ROUNDS) {
-    sheet.add(`<p class="m" style="margin:0">${T.moreRounds(rounds.length - ROUNDS)}</p>`, { x: 0, y: at - 8 })
-    at += 18
   }
 
   // ---- What else this bot had going at the same time, on the same hours ----

@@ -22,6 +22,23 @@ describe('labels', () => {
 })
 
 describe('one adapter', () => {
+  test('who is responsible is looked up, not searched for in all projects again for each bot', () => {
+    const { includes } = Array.prototype
+    const { snapshot } = fixtures.duty()
+    const ids = new Set(snapshot.projects.flatMap((project) => (project.private ? project.responsible : [])))
+    assert.ok(ids.size > 0)
+    let searched = 0
+    Array.prototype.includes = function (this: unknown[], ...what: [unknown]) {
+      if (this.length > 0 && this.every((one) => ids.has(one as string))) searched++
+      return includes.apply(this, what)
+    }
+    try {
+      buildGraph(snapshot, view())
+    } finally {
+      Array.prototype.includes = includes
+    }
+    assert.equal(searched, 0)
+  })
   test('every open main session is in one place only, and none of a private project anywhere', () => {
     const { D, RAW } = buildGraph(snapshot, view())
     const placed = [...D.edges, ...D.loose].flatMap((edge) => [...edge.list, ...edge.done, ...edge.unknown]).map((session) => session.id)

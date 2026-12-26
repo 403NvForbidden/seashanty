@@ -1,5 +1,5 @@
 // The sidebar follows the owner: the old highlight goes at once, late answers are dropped, nothing
-// is guessed, and nobody else's names are in it.
+// is guessed, and nobody else's names are in it. What the one at a glance says is in glance.test.ts.
 import './zone.ts'
 import { assert, describe, test } from 'orca/testing'
 import { words, wordsIn } from '../../src/ui/words.ts'
@@ -12,6 +12,8 @@ import { drawn } from './only.ts'
 
 import { fixtures, ROWS } from './worlds.ts'
 
+/** Those that draw a tree without words: names, colours and shapes. The one at a glance has rows. */
+const TREES = MAP_SIDES.filter((side) => side !== 'tree')
 const LAYOUTS = Object.keys(words.layouts) as Layout[]
 const kit = await Kit.start()
 const tide = 'p-shore:0:潮汐表 改版'
@@ -34,11 +36,27 @@ const here = (page: Page) => page.run(() => {
 const stage = (page: Page) => page.run(() => document.getElementById('stage')!.innerText)
 
 describe('where the owner is', () => {
-  following('in a session: it is marked, one that needs the owner by name, the others are dots', inside(tide), async (page) => {
+  for (const side of TREES) following(`${side}, in a session: it is marked, one that needs the owner by name, the others are dots`, inside(tide), async (page) => {
     assert.equal((await here(page))?.sid, tide)
     const text = await stage(page)
     assert.ok(text.includes('潮汐表 改版') && text.includes('首页 加载慢') && !text.includes('旧接口 清理') && !text.includes('lantern-notes'), text)
     assert.ok(await page.run(() => document.querySelector('#stage .sdx-d[data-k="stop"]') !== null))
+  }, { settings: { side } })
+  following('asked for again with each new picture, not with each hello', inside(tide), async (page) => {
+    const asked = () => page.run(() => fake.asked.filter((one) => one.name === 'focus').length)
+    const hello = async () => {
+      const from = await page.run(() => fake.asked.filter((one) => one.name === 'hello').length)
+      // With this word a page says hello at once, whatever it has.
+      await page.run(() => fake.emit('changed', { run: fake.run, version: fake.fixture!.snapshot.version, what: ['show'] }))
+      await page.until((before) => fake.asked.filter((one) => one.name === 'hello').length > before, from)
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+    const before = await asked()
+    await hello()
+    await hello()
+    assert.equal(await asked(), before)
+    await page.run(() => fake.push(['snapshot']))
+    await page.until((count) => fake.asked.filter((one) => one.name === 'focus').length === count + 1, before)
   })
   following('not certain which one: only the project', inside(null), async (page) => {
     const at = await here(page)
@@ -103,11 +121,11 @@ describe('where the owner is', () => {
     await page.click('[data-choose="moss"]')
     assert.ok((await stage(page)).includes('离线缓存'))
   })
-  following('in a bot’s chat: only its tree, without words for states', { kind: 'bot', bot: 'kite' }, async (page) => {
+  for (const side of TREES) following(`${side}, in a bot’s chat: only its tree, without words for states`, { kind: 'bot', bot: 'kite' }, async (page) => {
     const text = await stage(page)
     assert.ok(text.includes('首页 加载慢') && !/Night Owl|青苔|停下等你|在跑|监视中|做完/.test(text), text)
     assert.ok((await page.run(() => document.querySelector('#stage [data-sid]')!.getAttribute('aria-label')))!.includes(words.state.stop))
-  })
+  }, { settings: { side } })
 })
 
 const SIDES = MAP_SIDES
@@ -133,7 +151,7 @@ const KITE: FocusAnswer = { kind: 'bot', bot: 'kite' }
 describe('sessions on more than one row', () => {
   drawn('no line runs through a name, whatever the state of those beside it; a failed one has its name', async () => {
     if (!kit) return
-    const some = ROWS.flatMap((kinds) => SIDES.flatMap((side) => [300, 350, 390, 460].map((width) => ({ kinds, side, width }))))
+    const some = ROWS.flatMap((kinds) => TREES.flatMap((side) => [300, 350, 390, 460].map((width) => ({ kinds, side, width }))))
     const bad: string[] = []
     await inParallel(some, async ({ kinds, side, width }) => {
       const { page } = await kit.open({ fixture: `rows ${kinds}`, view: 'side', settings: { side }, more: { focus: KITE }, size: [width, 800], englishNames: width === 390 })
@@ -145,7 +163,7 @@ describe('sessions on more than one row', () => {
         })
         const crossed = new Set<string>()
         for (const path of Array.from(document.querySelectorAll<SVGPathElement>('#stage svg[aria-hidden] path:not(#stage [data-sid] path,#stage [data-p] button path)'))) {
-          if (path.closest('[data-sid],button,.t3-box,.t1-bx,.t2-pic')) continue
+          if (path.closest('[data-sid],button,.t3-box,.t2-pic')) continue
           const to = path.getScreenCTM()!
           for (let at = 0; at <= path.getTotalLength(); at += 2) {
             const { x, y } = path.getPointAtLength(at).matrixTransform(to)
@@ -170,7 +188,7 @@ describe('a bot at rest: its last finished sessions', () => {
   drawn('still, though motion is on', () => good(looks('resting', KITE, { motion: 'on' }).filter((look) => look.size![0] === 300), 1700))
   drawn('names on two lines: the two are closer together than two names are, also of watching ones', async () => {
     if (!kit) return
-    const some = (['line', 'tree'] as const).flatMap((side) => [300, 380, 460].map((width) => ({ side, width })))
+    const some = (['line'] as const).flatMap((side) => [300, 380, 460].map((width) => ({ side, width })))
     await inParallel(some, async ({ side, width }) => {
       const { page } = await kit.open({ fixture: 'restingLong', view: 'side', settings: { side }, more: { focus: KITE }, size: [width, 800] })
       const gaps = () =>
@@ -204,14 +222,14 @@ describe('a bot at rest: its last finished sessions', () => {
   })
   drawn('paler where a session is a filled tile', async () => {
     if (!kit) return
-    await inParallel(SIDES.flatMap((side) => THEMES.flatMap((theme) => [false, true].map((dark) => ({ side, theme, dark })))), async ({ side, theme, dark }) => {
+    await inParallel(TREES.flatMap((side) => THEMES.flatMap((theme) => [false, true].map((dark) => ({ side, theme, dark })))), async ({ side, theme, dark }) => {
       const { page } = await kit.open({ fixture: 'resting', view: 'side', dark, settings: { side, theme }, more: { focus: KITE } })
       const opacity = await page.run(() => getComputedStyle(document.querySelector('#stage [data-sid] svg')!).opacity)
       assert.equal(opacity, theme === 'grid' || (theme === 'workshop' && !dark) ? '0.35' : '0.6', `${side} ${theme} ${dark}`)
       await page.close()
     })
   })
-  for (const side of SIDES) {
+  for (const side of TREES) {
     const look = { fixture: 'resting' as const, settings: { side } }
     following(`${side}: three, grey, by name, the state only in the hint, and a press opens one`, KITE, async (page) => {
       const seen = await page.run(() =>
@@ -315,7 +333,11 @@ describe('from the sidebar', () => {
     assert.deepEqual(await page.run(() => fake.asked.filter((one) => one.name === 'open').map((one) => one.input)), [{ kind: 'page', bot: 'kite' }])
   })
   following('another way of drawing, in the same place', inside(tide), async (page) => {
-    await page.click('#stage [data-set="open"]')
+    const open = () => page.click('#stage [data-key="gear-side"]')
+    // Behind the three dots, below the full page.
+    await open()
+    await page.click('[data-act="gear"]')
+    await page.until(() => document.querySelector('[data-set^="side:"]') !== null)
     for (const side of SIDES) {
       await page.click(`[data-set="side:${side}"]`)
       await page.until((id) => document.querySelector(`[data-set="side:${id}"]`)?.getAttribute('aria-pressed') === 'true', side)
@@ -328,12 +350,12 @@ describe('a session that needs the owner', () => {
   const inside = (session: string | null) => ({ focus: { kind: 'project' as const, project: 'p-shore', bot: 'kite', session } })
   drawn('has its name beside its mark in every sidebar, also in another project; the others stay without', async () => {
     if (!kit) return
-    for (const side of [...MAP_SIDES, 'timeline'] as const) for (const width of [300, 380]) for (const me of [null, key('p-shore', 0)]) {
+    for (const side of [...TREES, 'timeline'] as const) for (const width of [300, 380]) for (const me of [null, key('p-shore', 0)]) {
       const { page } = await kit.open({ fixture: 'waiting', view: 'side', size: [width, 860], settings: { side }, more: { ...(side === 'timeline' ? { ...timeline(), snapshot: fixtures.waiting().snapshot } : {}), ...inside(me) } })
       const where = `${side} ${width} ${me}`
-      if (side === 'timeline') await page.until(() => document.querySelector('.tl-stops') !== null)
+      if (side === 'timeline') await page.until(() => document.querySelector('.tl-stop') !== null)
       const found = await page.run(() => {
-        const names = Array.from(document.querySelectorAll<HTMLElement>('.sdx-n')).map((name) => ({ name, box: name.getBoundingClientRect(), mark: name.closest('button')!.getBoundingClientRect() }))
+        const names = Array.from(document.querySelectorAll<HTMLElement>('.sdx-n,.tl-stop>b')).map((name) => ({ name, box: name.getBoundingClientRect(), mark: (name.parentElement!.matches('.tl-stop') ? name.previousElementSibling! : name.closest('button')!).getBoundingClientRect() }))
         const meet = (a: DOMRect, b: DOMRect) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
         return {
           texts: names.map(({ name }) => name.textContent!),

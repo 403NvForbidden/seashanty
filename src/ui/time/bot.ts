@@ -1,270 +1,264 @@
-// One bot: its face large, its projects, and in each a line for every session with its name on it.
-import { esc, LOOSE } from '../parts.ts'
+// One bot: what of it is for the owner, and under it on the same clock a line for each session, project by project, with the
+// bursts as short brackets. Its own chat is one thin line.
+import { esc } from '../parts.ts'
 import type { Session } from '../graph.ts'
+import { finishedAt } from '../sides/glance.ts'
 import { words } from '../words.ts'
 import type { Axis } from './axis.ts'
-import { MINUTE } from './scope.ts'
+import { hm, waited, whenOf } from './clock.ts'
+import { MINUTE, scopeOf } from './scope.ts'
 import { locked, secrets } from './all.ts'
-import { axisOf, below, CARD, card, cards, CHIP, chip, ground, hush, key, liveOf, runner, thread, waitLine, wordy, type Paint } from './pieces.ts'
-import { avatar, base, boxOf, colour, dashes, heightOf, middleOf, rope, sign, talk, widthOf } from './sheet.ts'
-import { chatsOf, countOf, inView, rowsOf, strands, within, workOf, type Work } from './shown.ts'
+import { axisOf, bars, dayStart, folds, frameOf, gap, grid, headOfEnd, hmIn, isNowSeen, key, liveOf, ruler, RULER, thread, viewEnd, wordy, type Paint } from './pieces.ts'
+import { drawQueue, queueOf } from './queue.ts'
+import { avatar, base, boxOf, colour, dashes, sign, talk, widthOf } from './sheet.ts'
+import { chatsOf, inView, lastOf, rowsOf, tell, workOf, type Item, type Work } from './shown.ts'
 
-const THICK = 13
-const SIGN = 24
-/** Between two sessions on one line. */
-const APART = 18
+const THICK = 12
+/** So many lines for the sessions of a project. The ones with least work are a number then. */
+const LANES = 12
+/** So far below hours, the lines that go down from them say enough. */
+const NEAR = 400
 
-interface Cell {
-  /** One session, or all those under a minute, or those whose hours nobody knows. */
-  works: Work[]
-  kind: 'one' | 'tiny' | 'unknown'
-  name: string
-  long: string
-  a: number
-  b: number
-  /** Where its name stands, and how wide it is. */
-  at: number
-  wide: number
-  lane: number
+interface Lane {
+  work: Work
+  /** The one on the map, when it is there and goes on. */
+  live: Session | null
 }
-const spanOf = (works: readonly Work[]): [number, number] => {
-  const pieces = works.flatMap((work) => work.pieces)
-  if (pieces.length) return [Math.min(...pieces.map(({ a }) => a)), Math.max(...pieces.map(({ b }) => b))]
-  const given = works.flatMap((work) => work.dispatches)
-  return [Math.min(...given.map(({ out }) => out)), Math.max(...given.map(({ out, back }) => back ?? out))]
-}
-
-/** Sessions one after another share a line when their names have room. */
-function cellsOf(sessions: readonly Work[], axis: Axis): { cells: Cell[]; lanes: number } {
-  const [timed, blank] = [sessions.filter((work) => work.pieces.length > 0), sessions.filter((work) => !work.pieces.length)]
-  const tiny = timed.filter((work) => work.work < MINUTE)
-  const named = timed.filter((work) => work.work >= MINUTE).sort((x, y) => x.pieces[0]!.a - y.pieces[0]!.a)
-  const free: number[] = []
-  const place = (works: Work[], kind: Cell['kind'], name: string, long: string): Cell => {
-    const [from, to] = spanOf(works)
-    const [a, b] = [axis.X(from), axis.X(to)]
-    const wide = SIGN + widthOf(name, 13, kind === 'one' ? 600 : 400) + (long ? 8 + widthOf(long, 12, 400) : 0) + 2
-    const at = nameAt(axis, a, b, wide)
-    const [left, right] = [Math.min(a, at), Math.max(b, at + wide)]
-    let lane = free.findIndex((end) => end + APART < left)
-    if (lane < 0) lane = free.push(0) - 1
-    free[lane] = right
-    return { works, kind, name, long, a, b, at, wide, lane }
-  }
-  const cells = named.map((work) => place([work], 'one', work.name, words.time.len(work.work)))
-  if (tiny.length) cells.push(place(tiny, 'tiny', words.time.tiny(tiny.length), ''))
-  if (blank.length) cells.push(place(blank, 'unknown', words.time.noTimes(blank.length), ''))
-  return { cells, lanes: free.length }
-}
-/** Between two cuts when the name fits there. Else the wavy lines stop for it. */
-function nameAt(axis: Axis, a: number, b: number, wide: number): number {
-  const open = axis.parts.filter((part) => !part.pause)
-  const part = open.find(({ x, w }) => a >= x - 1 && a <= x + w) ?? open.find(({ x, w }) => b >= x && b <= x + w)
-  const [from, to] = part && part.w - 10 >= wide ? [part.x + (part.x > axis.x0 ? 5 : 0), Math.min(part.x + part.w - 5, axis.x1)] : [axis.x0, axis.x1]
-  return Math.max(from, Math.min(a - 2, to - wide))
-}
+/** One that goes on, but did nothing on this day. */
+const idle = (session: Session, projectId: string, bot: string, botId: string | null): Work => ({
+  id: `${session.id} ${projectId}`, key: session.id, botId, bot, projectId, project: session.project, name: session.name, agent: session.agent, kind: session.kind, pieces: [], work: 0, asks: [], dispatches: []
+})
 
 export function drawBot(paint: Paint, id: string | null): void {
-  const { sheet, ctx, shown, isNarrow, canChange } = paint
-  const { W } = sheet
-  const { h, theme } = ctx
+  const { sheet, ctx, shown, isNarrow } = paint
+  const T = words.time
   const bot = shown.botLabel(id)
+  sheet.el('--c', colour(ctx, bot).slice(4))
+  if (shown.isSecret(bot)) {
+    sheet.el('--queue', '0px')
+    sheet.add(locked(paint, id, bot), { x: 0, y: 12 })
+    return sheet.end(80, '')
+  }
   const mine = shown.all.filter((work) => work.botId === id && (work.projectId !== null || id !== null))
   const scope = shown.scopeFor(id)
   const live = liveOf(paint, bot)
-  const work = mine.filter((one) => one.projectId !== null)
-
-  // ---- Places ----
-  const LEFT = isNarrow ? 0 : 200
-  if (shown.isSecret(bot)) {
-    sheet.add(locked(paint, id, bot), { x: isNarrow ? 0 : LEFT + 40, y: 8 })
-    return sheet.end(Math.max(others(paint, id, bot, isNarrow ? 70 : 8, isNarrow ? W : LEFT), 80), '')
-  }
-  const BW = isNarrow ? 62 : 108
-  const gx = isNarrow ? 0 : LEFT + 40
-  const x0 = isNarrow ? 6 : gx + BW + 34
-  const share = live.length && !isNarrow ? 196 : 0
-  const x1 = W - 6 - share
-  const cut = isNarrow ? 58 : 78
-  const axis = axisOf(paint, mine, scope.pauses, x0, x1, cut)
-  const list = wordy(scope.bursts)
+  const jobs = mine.filter((one) => one.projectId !== null)
   const seen = (sessions: readonly Work[]) => inView(shown, sessions)
+  const start = dayStart(shown)
+  const waiting = id === null ? { ...queueOf(shown, null), open: [], ended: [], ignored: [] } : queueOf(shown, id)
+  const oldest = Math.min(...waiting.open.map(({ since }) => since))
+  const axis = axisOf(paint, scope.bursts, Number.isFinite(oldest) ? oldest : null)
+  let y = drawQueue(paint, axis, waiting, id)
+  sheet.el('--queue', `${y}px`)
+  y += y ? 14 : 12
 
-  // ---- The bot itself, as large as on the map ----
-  const F = isNarrow ? 56 : 128
-  const working = seen(work)
-  const sum = scope.work
-  const [out, back, failed] = given(shown, id)
-  const facts = [words.sessions(countOf(working)), out || back || failed ? words.time.given(out, back, failed) : ''].filter(Boolean)
-  sheet.el('--c', colour(ctx, bot).slice(4))
-  sheet.add(id !== null && canChange && !shown.isGone(bot) ? `<button class="pic" data-tl="chat:${esc(id)}" data-bot="${esc(bot)}" data-key="tl-face" aria-label="${esc(words.time.chatOf(bot))}" title="${words.openBot}">${avatar(ctx, bot, F)}</button>` : `<span class="pic">${avatar(ctx, bot, F)}</span>`, { x: isNarrow ? 0 : (LEFT - F) / 2, y: 2 })
-  if (ctx.isUnread(id)) {
-    const at = { x: isNarrow ? F - 18 : (LEFT + F) / 2 - 26, y: isNarrow ? 0 : 8 }
-    sheet.add(canChange ? `<button class="tl-dot" data-tl="chat:${esc(id)}" data-key="tl-dot" aria-label="${words.time.unreadDot}" title="${words.time.unreadDot}"></button>` : `<i class="tl-dot" style="right:auto" title="${words.time.unreadDot}"></i>`, at)
-  }
-  const long = sum ? words.time.len(sum) : words.time.none
-  if (isNarrow) sheet.add(`<div><b style="font-size:17px;line-height:23px">${esc(bot)}</b> <b>${long}</b><br><span class="m">${facts.join(words.comma)}</span></div>`, { x: F + 12, y: 8, w: W - F - 12 })
-  else sheet.add(`<div class="who"><b style="font-size:20px;line-height:26px">${esc(bot)}</b><b style="font-size:16px;line-height:22px">${long}</b><span class="m">${facts.join('<br>')}</span></div>`, { x: 0, y: F + 8, w: LEFT })
-  // ---- What waits, the bursts, the hours ----
-  const lift = isNarrow ? F + 24 : 0
-  sheet.shift(lift)
-  const up = waitLine(paint, axis, { labelX: isNarrow ? 0 : LEFT + 40, bot: id })
-  const hasCards = (list.length > 0 || shown.zoom !== null) && !isNarrow
-  const brace = up + (hasCards ? CARD : isNarrow && list.length ? 18 : 0) + 14
-  const top = brace + 6
-  let y = top + 40
-
-  // ---- Projects ----
-  const rows = rowsOf(work).map(({ project, sessions }) => ({ project, sessions }))
-  for (const one of live) if (!rows.some(({ project }) => project === one.project)) rows.push({ project: one.project, sessions: [] })
-  // While somebody zooms in, every session stays on its line: names only get more room by it.
-  const still = shown.zoom && shown.zoom.b - shown.zoom.a < shown.zoom.rows[1] - shown.zoom.rows[0] ? axisOf({ ...paint, shown: { ...shown, zoom: null, view: shown.zoom.rows } }, mine, scope.pauses, x0, x1, cut) : null
-  const groups = rows.map((row) => {
-    const { cells, lanes } = cellsOf(still ? row.sessions : [...seen(row.sessions), ...row.sessions.filter((one) => !one.pieces.length)], still ?? axis)
-    return { ...row, cells, lanes: Math.max(1, lanes) }
-  })
-  const chats = chatsOf(shown, seen(mine), id)
-  const talks = mine.some((one) => one.projectId === null)
-  const room = ctx.tall - top - 40 - (talks ? 72 : 0) - 44 - groups.length * 14
-  const pitch = Math.max(isNarrow ? 46 : 42, Math.min(58, room / Math.max(1, groups.reduce((all, one) => all + Math.max(one.lanes, 2.6), 0))))
-  const trunk: number[] = []
-  const ends: { y: number; session: Session }[] = []
-  const now = axis.X(shown.day.now)
-  for (const { project, sessions, cells, lanes } of groups) {
-    const label = esc(project)
-    const box = boxOf(ctx, project, BW, shown.window.isNow && !ctx.old)
-    const high = heightOf(box)
+  // ---- Projects, and in each its sessions ----
+  const { tail } = frameOf(paint)
+  const left = axis.parts.find(({ squeezed }) => squeezed !== 'before')!.x
+  const end = axis.X(viewEnd(shown))
+  const rows = rowsOf(jobs).map(({ project, projectId, sessions }) => ({ project, projectId, sessions }))
+  for (const one of live) if (!rows.some(({ project }) => project === one.project)) rows.push({ project: one.project, projectId: ctx.h.project(one.project)?.key ?? '', sessions: [] })
+  // Without anything for the owner the work has the room.
+  const lanes = rows.reduce((all, { sessions }) => all + Math.min(LANES, Math.max(1, sessions.length)), 0)
+  const high = isNarrow ? 50 : waiting.open.length ? 42 : Math.max(42, Math.min(56, (ctx.tall - 160 - rows.length * 90) / Math.max(1, lanes)))
+  const right = headOfEnd(paint)
+  let isFirst = !waiting.open.length
+  /** Where hours stand that always show. */
+  let hours = -Infinity
+  let above = 0
+  let gaps = false
+  /** Of the sessions that items are about: those that have a line. */
+  const lined = new Set<string>()
+  rows.forEach(({ project, projectId, sessions }, i) => {
+    if (i) y += 10
     const inRow = seen(sessions)
-    const about = [words.time.len(workOf(inRow)), words.sessions(inRow.length)]
-    const first = isNarrow ? y + high + 4 : y
-    const need = isNarrow ? high + 4 + lanes * pitch : Math.max(high + 62, lanes * pitch)
-    const boxY = isNarrow ? y : Math.max(y, Math.min(y + need / 2 - (high + 56) / 2, y + 60))
-    const boxMiddle = boxY + middleOf(box)
-    sheet.add(`<span class="pic" data-p="${label}">${box}</span>`, { x: gx, y: boxY })
-    if (isNarrow) sheet.add(`<div class="name" style="text-align:left" title="${label}"><b style="font-size:15px;line-height:20px">${label}</b><span class="m">${about.join(words.comma)}</span></div>`, { x: BW + 10, y: y + high / 2 - 19, w: W - BW - 10 })
-    if (isNarrow) sheet.free(BW + 6, y + high / 2 - 20, Math.max(widthOf(project, 15), widthOf(about.join(words.comma), 12)) + 8, 40)
-    else sheet.add(`<div class="who" title="${label}"><b class="line" style="font-size:15px;line-height:20px">${label}</b><span class="m">${about.join('<br>')}</span></div>`, { x: gx - 10, y: boxY + high + 2, w: BW + 20 })
-    trunk.push(boxMiddle)
-    const lineY = (lane: number) => first + lane * pitch + 31
+    // Each has a line, or is in the number under them.
+    const count = new Set([...sessions.map(({ key }) => key), ...live.flatMap((one) => (one.project === project ? [one.id] : []))]).size
+    const box = boxOf(ctx, project, 36, shown.window.isNow && !ctx.old)
+    sheet.add(`<div class="tl-pj" data-p="${esc(project)}" title="${esc(project)}"><span class="pic">${box}</span><b>${esc(project)}</b>${count ? `<small>${words.sessions(count)}</small>` : ''}</div>`, { x: 0, y: y - 2, w: isNarrow ? sheet.W : axis.x0 - 16 })
+    if (isNarrow) y += 34
+    const isNear = y - hours <= NEAR
+    const marks = ruler(paint, axis, y, { right, days: false, isFirst, isNear })
+    if (!isNear) hours = y
+    isFirst = false
+    y += RULER - 8
+    // Without hours of its own the lines come down from those above, but not through a name on a narrow page.
+    const top = isNear && !isNarrow ? above : y - 6
 
-    // Where each name stands with this zoom, and how much room it has.
-    const placed = cells.flatMap((cell) => {
-      if (!still) return [cell]
-      const works = cell.kind === 'unknown' ? cell.works : within(cell.works, shown.view)
-      if (!works.length) return []
-      const [from, to] = spanOf(works)
-      const [a, b] = [axis.X(from), axis.X(to)]
-      const text = cell.kind === 'one' ? words.time.len(works[0]!.work) : ''
-      const name = cell.kind === 'tiny' ? words.time.tiny(works.length) : cell.name
-      return [{ ...cell, works, name, long: text, a, b, at: Math.max(x0, Math.min(a - 2, x1 - cell.wide)) }]
+    // The bursts: a bracket with its length, the rest when pointed at or pressed.
+    const bursts = wordy(rows.length > 1 ? scopeOf(inRow.map((one) => ({ ...one, bot: id, project: one.projectId })), handed(paint, id, projectId, sessions), null).bursts : scope.bursts.filter((burst) => burst.projects.length > 0)).filter(({ a, b }) => b > axis.a && a < axis.b)
+    if (!isNarrow && inRow.length) sheet.add(`<span class="m">${T.ofWork(T.len(workOf(inRow)), shown.isPart)}</span>`, { x: 46, y: y + 6 })
+    const ends = bursts.map(({ a, b }) => {
+      const p = Math.max(left, Math.min(axis.X(a), axis.X(b) - 4))
+      return [p, Math.max(axis.X(b), p + 4)] as const
     })
-    const roomFor = (cell: Cell) => Math.min(x1 + (share ? 0 : 6), ...placed.filter((one) => one !== cell && one.lane === cell.lane && one.at >= cell.at && one.a > cell.a).map((one) => Math.min(one.at, one.a) - 8)) - cell.at
-    for (let lane = 0; lane < lanes; lane++) {
-      if (placed.length && !placed.some((cell) => cell.lane === lane)) continue
-      const ly = lineY(lane)
-      const last = Math.max(x0 + 20, ...placed.filter((cell) => cell.lane === lane).map((cell) => cell.b))
-      const from = isNarrow ? '' : `<path class="thin" d="${h.elbow(gx + BW - 4, boxMiddle, gx + BW + 14, x0 - 8, ly, 10)}"/>`
-      sheet.lines.push(`<g style="opacity:.5">${from}${base(axis, isNarrow ? x0 : x0 - 8, Math.min(last, axis.x1), ly, shown.unknown)}</g>`)
+    let free = -Infinity
+    for (const [n, burst] of bursts.entries()) {
+      const [p, q] = ends[n]!
+      const long = T.len(burst.work)
+      const half = widthOf(long, 12, 550) / 2
+      const at = Math.max(left + half, Math.min(axis.x1 - half, (p + q) / 2))
+      sheet.back.push(`<path class="brace" d="M${p} ${y + 21}v5H${q}v-5"/>`)
+      const { count: many, names, more } = tell(burst, shown.whole)
+      const about = esc([T.fromTo(hm(burst.a), hm(burst.b)), T.burstSessions(many, names, more), burst.out || burst.back || burst.failed ? T.given(burst.out, burst.back, burst.failed) : ''].filter(Boolean).join('\n'))
+      // Without room for its length it is still there to point at.
+      // Nor may it reach over the bracket beside it: then it would be said of both.
+      const isSaid = at - half > free + 6 && !ends.some(([a, b], other) => other !== n && b > at - half - 4 && a < at + half + 4)
+      if (isSaid) free = at + half
+      const wide = Math.max(q - p, isSaid ? half * 2 : 10)
+      sheet.add(`<button class="burst" data-tl="zoom:${burst.a}:${burst.b}" data-key="z-${esc(projectId)}-${burst.a}" title="${long}\n${about}" aria-label="${esc(T.zoomTo(hm(burst.a), hm(burst.b), long))}">${isSaid ? long : ''}</button>`, { x: at - wide / 2, y: y + 2, w: wide, h: 25 })
     }
-    for (const cell of placed) {
-      const ly = lineY(cell.lane)
-      const [one] = cell.works
-      const kind = cell.kind === 'one' ? live.find((session) => session.id === one!.key)?.kind : undefined
-      if (cell.kind === 'tiny') sheet.lines.push(rope(strands(cell.works), axis, ly, THICK - 3, 1))
-      else if (cell.kind === 'unknown') sheet.lines.push(dashes(cell.works.flatMap((each) => each.dispatches).map(({ out: a, back: b }) => ({ a, b: b ?? shown.day.now })), axis, 3, (a, b) => `<path class="lost" d="M${a} ${ly}H${b}"/>`))
-      // Between two turns it waits: a pale line, not a thick one.
-      else sheet.lines.push(`${one!.pieces.length > 1 ? `<path class="rest" d="M${cell.a} ${ly}H${cell.b}"/>` : ''}${rope(strands(cell.works), axis, ly, THICK, 1)}`)
-      const width = roomFor(cell)
-      if (width > 40) {
-        const text = cell.kind === 'one' ? { ...one!, kind: kind ?? 'done' } : null
-        const html = text
-          ? `<button class="cell" data-tl="session:${esc(one!.id)}" data-sid="${esc(one!.key)}" data-key="n-${esc(one!.id)}" title="${esc(words.time.seeSession(cell.name, cell.long, one!.pieces.length))}" tabindex="-1">${sign(ctx, text, 18)}<b>${esc(cell.name)}</b><i class="m">${cell.long}</i></button>`
-          : `<span class="cell">${talk(ctx, 18)}<span class="m">${cell.name}</span></span>`
-        sheet.add(html, { x: cell.at, y: ly - 28, ...(width < cell.wide ? { w: width } : {}) })
-        sheet.clear.push([cell.at - 4, ly - 29, cell.at + Math.min(width, cell.wide) + 4, ly - 8])
-      }
-      const asks = { axis, sessions: cell.works, unknown: shown.unknown }
-      const at = { x: Math.max(x0 - 6, cell.a - 6), y: ly - 9, w: Math.max(24, Math.min(cell.b, axis.x1) - Math.max(cell.a, x0) + 12), h: 24 }
-      if (cell.kind === 'one') sheet.add(`<button class="hit" data-tl="session:${esc(one!.id)}" data-menu="sid:${esc(one!.key)}" data-key="h-${esc(one!.id)}" aria-label="${esc(words.time.seeSession(cell.name, cell.long, one!.pieces.length))}"></button>`, at, asks)
-      else sheet.add(`<div class="hit" role="img" tabindex="0" data-key="h-${label}-${cell.kind}" aria-label="${cell.name}"></div>`, at, asks)
-      if (kind) ends.push({ y: ly, session: live.find((session) => session.id === one!.key)! })
+    y += 34
+
+    // Those that need somebody first, then by when they began.
+    const own = live.filter((one) => one.project === project)
+    const known = new Map(sessions.map((work) => [work.key, work]))
+    const all: Lane[] = [
+      ...own.filter(({ id: key }) => !known.has(key)).map((one) => ({ work: idle(one, projectId, bot, id), live: one })),
+      ...sessions.map((work) => ({ work, live: own.find((one) => one.id === work.key) ?? null }))
+    ]
+    const isLong = (lane: Lane) => lane.live !== null || lane.work.work >= MINUTE || !lane.work.pieces.length
+    const most = all.filter(isLong).sort((a, b) => Number(b.live !== null) - Number(a.live !== null) || b.work.work - a.work.work)
+    const kept = new Set(most.length > LANES ? most.slice(0, LANES) : most)
+    const began = ({ work }: Lane) => work.pieces[0]?.a ?? work.dispatches[0]?.out ?? 0
+    const list = all.filter((lane) => kept.has(lane)).sort((a, b) => Number(b.live?.kind === 'stop') - Number(a.live?.kind === 'stop') || began(a) - began(b))
+    const rest = all.filter((lane) => !kept.has(lane))
+    const from = y - 34 - RULER + 40
+    const draw = (lane: Lane) => {
+      lined.add(lane.work.key)
+      gaps = drawLane(paint, axis, lane, { y, high, left, end, tail, start, open: waiting.open }) || gaps
+      y += high
     }
-    const loose = live.filter((one) => one.project === project && !ends.some(({ session }) => session === one))
-    loose.forEach((session, i) => ends.push({ y: lineY(lanes - 1) + i * (CHIP + 4), session }))
-    y = first + Math.max(isNarrow ? lanes * pitch : need, isNarrow ? 0 : boxY + high + 58 - y, 0) + 12
-    if (loose.length > 1) y += (loose.length - 1) * (CHIP + 4)
+    list.forEach(draw)
+    // The trunk from the project down to its last session.
+    if (list.length && !isNarrow) sheet.back.push(`<path class="trunk" d="M18 ${from}V${y - high / 2 - 10}"/>`)
+    grid(paint, axis, marks, top, y, false)
+    above = y
+    if (rest.length) {
+      const name = `rest-${projectId}`
+      y = folds(paint, y, [{ name, say: T.smallOnes(rest.length), quiet: T.len(workOf(rest.map(({ work }) => seen([work])).flat())) }])
+      if (ctx.h.isOpen(`tl|${name}`)) rest.forEach(draw)
+    }
+  })
+  if (!rows.length) {
+    sheet.add(`<p class="m" style="margin:0">${T.nothing}</p>`, { x: 0, y: y + 8 })
+    y += 34
   }
 
   // ---- Its own chat ----
-  if (talks) {
-    const ly = y + (isNarrow ? 34 : 18)
-    const about = [words.time.len(chats.work), chats.asked === null ? '' : words.time.youSaid(chats.asked)].filter(Boolean)
-    if (isNarrow) sheet.add(`<div style="white-space:nowrap"><b style="font-size:15px">${words.time.withYou}</b> <span class="m">${about.join(words.comma)}</span></div>`, { x: 0, y })
-    if (isNarrow) sheet.free(0, y, widthOf(words.time.withYou + about.join(words.comma), 15) + 8, 22)
-    else {
-      sheet.add(`<span class="pic">${talk(ctx, 34)}</span>`, { x: gx + BW / 2 - 48, y: ly - 17 })
-      sheet.add(`<div title="${about.join(words.comma)}" style="white-space:nowrap"><b>${words.time.withYou}</b><br><span class="m">${about[0]}</span></div>`, { x: gx + BW / 2 - 8, y: ly - 18 })
-      trunk.push(ly)
+  const chats = chatsOf(shown, seen(mine), id)
+  if (mine.some((one) => one.projectId === null)) {
+    if (!rows.length) {
+      const marks = ruler(paint, axis, y, { right, days: false, isFirst })
+      y += RULER
+      grid(paint, axis, marks, y - 12, y + 42, false)
     }
-    // English has longer words for it: the line begins after them.
-    const from = isNarrow ? x0 : Math.max(x0 - 8, gx + BW / 2 - 8 + widthOf(words.time.withYou) + 6)
-    sheet.lines.push(`${base(axis, from, Math.min(axis.x1, axis.X(Math.min(shown.day.now, axis.b))), ly, shown.unknown)}${thread(chats.mine.flatMap((one) => one.sessions), axis, ly, 10, false)}`)
-    sheet.add(`<div class="hit" role="img" tabindex="0" data-key="tl-chat" aria-label="${esc(words.time.withYouOf(bot, words.time.len(chats.work)))}"></div>`, { x: x0, y: ly - 12, w: axis.x1 - x0, h: 24 }, { axis, sessions: chats.mine.flatMap((one) => one.sessions), unknown: shown.unknown })
-    y = hush(paint, axis, chats, { y: ly + (isNarrow ? 22 : 27), right: x0 - 10, x0 }) + 4
+    const ly = y + (isNarrow ? 36 : 21)
+    const answers = chats.mine.flatMap((one) => one.sessions)
+    const isTalking = isNowSeen(paint) && answers.some(({ pieces }) => pieces.some(({ running }) => running))
+    if (rows.length) sheet.back.push(`<path class="rule" d="M0 ${y}H${sheet.W}"/>`)
+    const say = `${T.len(chats.work)}${chats.asked === null ? '' : `${words.comma}${T.youSaid(chats.asked)}`}`
+    sheet.add(`<div class="tl-pj own" title="${esc(say)}"><span class="pic">${id === null ? talk(ctx, 26) : avatar(ctx, bot, 26)}</span><b>${T.ownChat}</b></div>`, { x: 5, y: y + 4, h: isNarrow ? 26 : 34 })
+    sheet.lines.push(`${base(axis, left, end, ly, shown.unknown)}<g class="pale">${thread(answers, axis, ly, 6, false)}</g>`)
+    sheet.add(`<div class="hit" role="img" tabindex="0" data-key="tl-chat" aria-label="${esc(T.withYouOf(bot, T.len(chats.work)))}"></div>`, { x: left, y: ly - 12, w: axis.x1 - left, h: 24 }, { axis, sessions: answers, unknown: shown.unknown })
+    const state = isNowSeen(paint) ? `<b>${isTalking ? words.state.run : words.glance.quiet}</b>` : ''
+    sheet.add(`<div class="tl-tail${isTalking ? ' run' : ''}${isNarrow ? ' flat' : ''}">${state}<small>${T.len(chats.work)}</small></div>`, isNarrow ? { right: 0, y: y + 8 } : { x: tail, y: ly - (state ? 17 : 9) })
+    y += isNarrow ? 52 : 42
   }
-  if (!mine.length && !live.length) {
-    sheet.add(`<p class="m" style="margin:0">${words.time.nothing}</p>`, { x: isNarrow ? 0 : x0, y })
-    y += 40
-  }
-  const bottom = y
-  ground(paint, axis, top, bottom)
-  cards(paint, axis, list, { top: up, brace, bottom, from: isNarrow ? 0 : LEFT + 40, to: W, withBot: false })
-  if (axis.b >= shown.day.now && axis.a <= shown.day.now) {
-    for (const { y: ly, session } of ends) {
-      if (share) sheet.add(chip(paint, session), { x: now + 20, y: ly - CHIP / 2, w: 176 })
-      if (share) sheet.lines.push(`<path class="bus" stroke-width="2.5" d="M${now} ${ly}H${now + 20}"/>`)
-      if (session.kind === 'run' || session.kind === 'fresh') sheet.lines.push(runner(paint, now, ly))
-    }
-  }
-  if (!isNarrow) {
-    const middle = F / 2 + 2
-    for (const ty of trunk) {
-      const isChat = talks && ty === trunk.at(-1)
-      sheet.lines.unshift(`<path class="bus" stroke-width="${theme.lines.trunk}" d="${h.elbow((LEFT + F) / 2 - 3, middle, LEFT + 12, gx + (isChat ? BW / 2 - 50 : 4), ty, theme.lines.radius)}"/>`)
-    }
-  }
-  const end = others(paint, id, bot, isNarrow ? bottom + 14 : F + 118, isNarrow ? W : LEFT)
-  sheet.end(Math.max(bottom, end) + 8, `${isNarrow ? below(paint, list.map((burst) => card(shown, burst, false)), live) : ''}${secretsHere(paint, id)}${key(paint, seen(mine), { thick: THICK - 2, rest: work.some((one) => one.pieces.length > 1), cuts: axis.cuts.length > 0 })}`)
-}
-/** What is private stands on the page of the bots, and where the sessions of no bot are. */
-const secretsHere = (paint: Paint, id: string | null): string => (id === null ? `<div class="tl-foot">${secrets(paint)}</div>` : '')
 
-/** Handed out by this bot in the hours in view, handed in to it, and failed. */
-function given({ given: jobs, view }: Paint['shown'], id: string | null): [number, number, number] {
-  const mine = jobs.filter((one) => one.bot === id && id !== null)
-  const inside = (time: number | null) => time !== null && time >= view[0] - MINUTE && time <= view[1] + 2 * MINUTE
-  return [mine.filter(({ out }) => inside(out)).length, mine.filter(({ back, ok }) => ok && inside(back)).length, mine.filter(({ back, ok }) => !ok && inside(back)).length]
+  // ---- What is left, folded ----
+  const others = waiting.open.flatMap((item) => item.links.filter(({ session, project }) => session !== null && project !== null && !lined.has(session) && shown.projectLabel(project) !== null).map((link) => ({ item, link })))
+  const byKey = new Map(others.map((one) => [one.link.session, one]))
+  const { rest } = chats
+  const isRest = rest.sessions.length > 0 || Boolean(rest.count)
+  y = folds(paint, y + 4, [
+    ...(byKey.size ? [{ name: 'linked', say: T.ofItems(byKey.size), quiet: [...byKey.values()].some(({ link }) => shown.today.some((work) => work.key === link.session)) ? T.noWorkHere : T.noWorkYet(shown.day.now < shown.day.to) }] : []),
+    ...(isRest ? [{ name: 'rest', say: rest.count === null ? T.restPlain : T.restOf(rest.count), quiet: T.byCount(T.restSay, null, T.len(rest.work)) }] : [])
+  ])
+  if (ctx.h.isOpen('tl|linked')) {
+    for (const { item, link } of byKey.values()) {
+      const middle = y + (isNarrow ? 28 : 16)
+      const session = ctx.D.ses.find((one) => one.id === link.session)
+      const name = session?.name ?? link.name ?? T.nameless
+      const inside = `${sign(ctx, session ?? { id: '', kind: 'unknown', agent: '', name }, 18)}<span class="tq-t"><b>${esc(name)}</b></span>`
+      const place = { x: 24, y, w: (isNarrow ? sheet.W : axis.x0 - 16) - 24, h: isNarrow ? 22 : 32 }
+      sheet.add(session && paint.canChange ? `<button class="tq over" data-tl="open:${esc(session.id)}" data-sid="${esc(session.id)}" data-link="${item.item}" data-key="k-${esc(session.id)}">${inside}</button>` : `<div class="tq over" data-link="${item.item}">${inside}</div>`, place)
+      if (link.last !== null) gap(paint, axis, Math.max(start, item.since), viewEnd(shown), middle, T.noWorkSince(whenOf(link.last, start)))
+      if (!isNarrow) sheet.add(`<div class="tl-tail"><small class="clip" title="${esc(item.title)}">${esc(T.forItem(item.title))}</small></div>`, { x: tail, y: middle - 9, w: sheet.W - tail })
+      y += isNarrow ? 42 : 32
+    }
+    gaps ||= byKey.size > 0
+  }
+  if (ctx.h.isOpen('tl|rest')) {
+    for (const kind of rest.kinds) {
+      const ly = y + (isNarrow ? 28 : 15)
+      sheet.add(`<span class="m">${T.by[kind.by]}</span>`, { x: 24, y: y + 6 })
+      sheet.lines.push(`${base(axis, left, end, ly, shown.unknown)}${thread(kind.sessions, axis, ly, 5, true)}`)
+      const said = T.byCount('', kind.count, T.len(kind.work)).replace(/^[^\p{L}\p{N}]+/u, '')
+      sheet.add(`<div class="tl-tail"><small>${said}</small></div>`, isNarrow ? { right: 0, y: y + 5 } : { x: tail, y: ly - 9 })
+      y += isNarrow ? 40 : 30
+    }
+  }
+  const foot = key(paint, seen(jobs), { items: waiting.open.length > 0, gaps, chat: chats.mine.length > 0, night: axis.parts.some(({ squeezed }) => squeezed === 'night') })
+  // What is private stands on the page of the bots, and where the sessions of no bot are.
+  sheet.end(y + 6, `<div class="tl-foot">${foot}${id === null ? secrets(paint) : ''}</div>`)
 }
 
-/** The other bots, with their work of the same hours, to change to. Gives back how far down they reach. */
-function others({ sheet, ctx, shown, isNarrow }: Paint, id: string | null, bot: string, y: number, width: number): number {
-  const known = [...ctx.D.order, ...(shown.whole.some((work) => work.botId === null) || ctx.D.loose.length ? [LOOSE] : []), ...shown.day.bots.map((one) => shown.botLabel(one.id)).filter((name) => shown.isGone(name))]
-  const list = [...new Set(known)]
-    .filter((name) => name !== bot && !shown.isSecret(name))
-    .map((name) => ({ name, id: name === LOOSE ? null : (ctx.idOf(name) ?? shown.day.bots.find((one) => shown.botLabel(one.id) === name)?.id ?? null) }))
-    .map((one) => ({ ...one, work: shown.scopeFor(one.id).work }))
-    .sort((x, z) => z.work - x.work)
-  if (!list.length) return y
-  sheet.add(`<p class="m" style="margin:0">${words.time.otherBots}</p>`, { x: 6, y })
-  const columns = isNarrow ? Math.max(1, Math.floor(width / 260)) : 1
-  const high = isNarrow ? 46 : 40
-  list.forEach((one, i) => {
-    const dot = ctx.isUnread(one.id) ? `<i class="tl-dot" title="${words.time.unreadDot}"></i>` : ''
-    const name = esc(one.name)
-    sheet.add(
-      `<button data-tl="bot:${esc(one.id ?? '')}" data-bot="${name}" data-key="b-${name}" class="other"><span class="pic" style="position:relative">${avatar(ctx, one.name, 32)}${dot}</span><b>${name}</b><span class="m">${one.work ? words.time.len(one.work) : words.time.none}</span></button>`,
-      { x: (i % columns) * (width / columns), y: y + 22 + Math.floor(i / columns) * high, w: width / columns - 4, h: high }
-    )
-  })
-  return y + 26 + Math.ceil(list.length / columns) * high
+/** What this bot handed out in one project, also to a session nobody knows. */
+const handed = ({ shown }: Paint, id: string | null, project: string, sessions: readonly Work[]): { out: number; back: number | null; ok: boolean }[] =>
+  id === null ? [] : [...sessions.flatMap(({ dispatches }) => dispatches), ...shown.day.handed.filter((one) => one.project === project)].filter(({ bot }) => bot === id)
+/** One session: its hours, and how it stands. Gives back whether something stands still on it. */
+function drawLane(paint: Paint, axis: Axis, { work, live }: Lane, at: { y: number; high: number; left: number; end: number; tail: number; start: number; open: readonly Item[] }): boolean {
+  const { sheet, ctx, shown, isNarrow } = paint
+  const T = words.time
+  const { y, high, left, end, start } = at
+  const [seen] = inView(shown, [work])
+  const ly = isNarrow ? y + 34 : y + high / 2
+  const kind = live?.kind ?? work.kind
+  const pieces = seen?.pieces ?? []
+  // Of the whole day, whatever is in view.
+  const all = shown.today.find(({ id }) => id === work.id)
+  const long = T.len(all?.work ?? 0)
+  const last = lastOf(shown, ({ id }) => id === work.id)
+  const isBlank = !work.pieces.length && work.dispatches.length > 0
+
+  // Its items, when nothing was done for them since.
+  const about = at.open.filter(({ links }) => links.some(({ session }) => session === work.key))
+  const still = about.filter(({ links }) => links.some((link) => link.session === work.key && link.since < MINUTE && link.last !== null))
+  const [link] = still.flatMap(({ links }) => links.filter(({ session }) => session === work.key))
+  sheet.lines.push(base(axis, left, end, ly, shown.unknown))
+  if (link?.last) gap(paint, axis, Math.max(start, last, Math.min(...still.map(({ since }) => since))), viewEnd(shown), ly, T.noWorkSince(whenOf(link.last, start)))
+  if (isBlank) sheet.lines.push(dashes(work.dispatches.map(({ out: a, back: b }) => ({ a, b: b ?? shown.day.now })), axis, 3, (a, b) => `<path class="lost" d="M${a} ${ly}H${b}"/>`))
+  sheet.lines.push(bars(paint, seen ? [seen] : [], axis, ly, THICK))
+  if (!isNarrow) sheet.back.push(`<path class="trunk" d="M18 ${ly - 10}q0 10 10 10h12"/>`)
+
+  // Of one without anything on this day there is no page of its own: a press goes to it.
+  const isThere = shown.whole.some(({ id }) => id === work.id)
+  const verb = isThere ? `session:${work.id}` : `open:${work.key}`
+  const say = esc(T.seeSession(work.name, isBlank ? T.blank : T.len(seen?.work ?? 0), work.pieces.length))
+  const mark = about.length ? ` data-link="${about.map(({ item }) => item).join(' ')}"` : ''
+  sheet.add(`<button class="tq job"${mark} data-tl="${esc(verb)}" data-sid="${esc(work.key)}" data-k="${kind}" data-key="n-${esc(work.id)}" title="${say}">${sign(ctx, { ...work, kind }, 19)}<span class="tq-t"><b>${esc(work.name)}</b></span></button>`, { x: isNarrow ? 0 : 42, y, w: isNarrow ? sheet.W - 150 : axis.x0 - 58, h: isNarrow ? 26 : high })
+  sheet.add(`<button class="hit" data-tl="${esc(verb)}" data-menu="sid:${esc(work.key)}" data-key="h-${esc(work.id)}" aria-label="${say}" tabindex="-1"></button>`, { x: left, y: ly - 12, w: axis.x1 - left, h: 24 }, { axis, sessions: seen ? [seen] : [], unknown: shown.unknown })
+
+  // Soon after midnight what began before it still has its hour.
+  const since = live ? (live.hours < 12 ? hm(live.since) : whenOf(live.since, start)) : ''
+  const over = last ? hmIn(shown, Math.max(last, live === null && isNowSeen(paint) ? finishedOn(ctx.D.ses.find(({ id }) => id === work.key), shown.day.ended, start, last) : 0)) : ''
+  const running = pieces.find((piece) => piece.running)
+  const done = [over, all && long].filter(Boolean).join(' · ')
+  const [state, more] =
+    // Of another moment than now only the hours are said.
+    !isNowSeen(paint) || (kind === 'unknown' && live === null) ? ['', isBlank ? T.notKnown : done]
+    : kind === 'stop' ? [words.state.stop, live ? waited(shown.day.now - live.since) : '']
+    : kind === 'run' || kind === 'fresh' ? [words.state[kind], words.glance.since(running && running.a > start ? hm(running.a) : since)]
+    : kind === 'watch' || kind === 'fail' || kind === 'unknown' ? [words.state[kind], since || over]
+    : isBlank ? [words.state.done, T.notKnown]
+    : [words.state.done, done]
+  const cls = !state ? '' : kind === 'stop' ? ' stop' : kind === 'run' || kind === 'fresh' ? ' run' : ''
+  sheet.add(`<div class="tl-tail${cls}${isNarrow ? ' flat' : ''}">${state && `<b>${state}</b>`}<small>${more}</small></div>`, isNarrow ? { right: 0, y: y + 4 } : { x: at.tail, y: ly - (state ? 17 : 9) })
+  return Boolean(link?.last)
+}
+/** Orca's state can be newer than the last turn. Only of this day: of another one its time says nothing here. */
+function finishedOn(session: Session | undefined, ended: Record<string, number> | undefined, start: number, last: number): number {
+  const at = session?.kind === 'done' ? finishedAt(session, ended, []) : 0
+  return at >= start ? at : last
 }

@@ -24,7 +24,7 @@ const SCHEMA = {
     CREATE TABLE worker_terminal_resources (id TEXT, owner_dispatch_id TEXT, release_completed_at TEXT, archive_source TEXT);`],
   items: ['bot-items.sqlite', `
     CREATE TABLE items (uid TEXT PRIMARY KEY, number INTEGER, owner_bot_id TEXT, title TEXT, description TEXT);
-    CREATE TABLE item_events (id INTEGER PRIMARY KEY AUTOINCREMENT, item_uid TEXT, kind TEXT, data TEXT, created_at INTEGER);
+    CREATE TABLE item_events (id INTEGER PRIMARY KEY AUTOINCREMENT, item_uid TEXT, kind TEXT, data TEXT, created_at INTEGER, actor TEXT);
     CREATE TABLE item_links (item_uid TEXT, kind TEXT, ref TEXT);`]
 } as const
 export type Name = keyof typeof SCHEMA
@@ -134,9 +134,9 @@ export class FakeOrca {
     this.run('mail', 'INSERT INTO question_threads VALUES (?, ?, ?, NULL, ?)', dispatch, new Date(asked).toISOString(), answered === null ? null : new Date(answered).toISOString(), `${LEAK}-answer`)
   }
 
-  botItem(number: number, bot: string, title: string, statuses: readonly [at: number, to: string][], links: readonly string[] = []): void {
+  botItem(number: number, bot: string, title: string, statuses: readonly [at: number, to: string, by?: string][], links: readonly string[] = []): void {
     this.run('items', 'INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?, ?)', `uid-${number}`, number, bot, title, `${LEAK}-description`)
     for (const ref of links) this.run('items', `INSERT INTO item_links VALUES (?, 'dispatch', ?)`, `uid-${number}`, ref)
-    for (const [at, to] of statuses) this.run('items', `INSERT INTO item_events (item_uid, kind, data, created_at) VALUES (?, 'status', ?, ?)`, `uid-${number}`, JSON.stringify({ from: 'x', to, note: `${LEAK}-note` }), at)
+    for (const [at, to, by] of statuses) this.run('items', `INSERT INTO item_events (item_uid, kind, data, created_at, actor) VALUES (?, 'status', ?, ?, ?)`, `uid-${number}`, JSON.stringify({ from: 'x', to, note: `${LEAK}-note` }), at, by ? JSON.stringify({ kind: by, name: `${LEAK}-actor` }) : null)
   }
 }

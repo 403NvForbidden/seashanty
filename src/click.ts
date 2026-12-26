@@ -35,19 +35,12 @@ const textOf = (value: unknown): string | null => (typeof value === 'string' && 
 const ADDRESS = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,255}$/
 
 /**
- * The ids in one `worktree ps` answer. read.ts drops them, because it hands its rows on. Nothing
+ * The ids in the rows of one `worktree ps` answer. read.ts drops them, because it hands its rows on. Nothing
  * here is required: what is missing can only not be opened.
  */
-export function parsePlaces(stdout: string): Places {
+export function placesIn(worktrees: unknown): Places {
   const places = noPlaces()
-  let answer: unknown
-  try {
-    answer = JSON.parse(stdout)
-  } catch {
-    return places
-  }
-  const result = isObject(answer) && isObject(answer.result) ? answer.result : {}
-  for (const row of rowsOf(result.worktrees)) {
+  for (const row of rowsOf(worktrees)) {
     const worktreeId = textOf(row.worktreeId)
     if (row.hostId !== 'local' || !worktreeId) continue
     const key = workspaceKeyOf(worktreeId)
@@ -135,7 +128,7 @@ export function isPageFolder(worktreeId: string, earlier: readonly string[] = []
 /**
  * The plugin's key and data folder. No API gives them: the folder is `<publisher>.<id>`,
  * and the publisher depends on where the plugin was installed from. With two copies installed, the
- * running one wrote last: it stores after every read.
+ * running one wrote last: it stores its settings right before it asks this.
  */
 export async function findDataFolder(userData: string): Promise<{ pluginKey: string; folder: string } | null> {
   const root = join(userData, 'plugins-data')

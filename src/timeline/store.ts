@@ -13,10 +13,10 @@
 import { randomUUID } from 'node:crypto'
 import { chmod, copyFile, link, mkdir, open, readdir, readFile, rename, rm, rmdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { sumsOf } from './day.ts'
+import { sumsOf, type GiversOf, type OwnerOf } from './day.ts'
 import { isId } from '../read.ts'
 import type { Span } from '../protocol.ts'
-import { boundsOf, daysOf, isGood, isSpan, keyOf, moveDay, parseDay, parseLine, secretOf, VERSION, type Line, type SumLine, type TurnLine, type WaitLine } from './lines.ts'
+import { boundsOf, daysOf, isGood, isSpan, keyOf, moveDay, parseDay, parseLine, secretOf, VERSION, type DispatchLine, type Line, type SumLine, type TurnLine, type WaitLine } from './lines.ts'
 import type { Database, Sqlite } from './sqlite.ts'
 
 /** What `clear` may delete, with what a crash left of a file that was being replaced. */
@@ -194,7 +194,9 @@ export class Store {
       if (line.kind === 'private' && line.sessions <= (privates.get(secretOf(line)) ?? 0)) continue
       if (line.kind === 'wait') {
         const known = (fresh.get(keyOf(line)) as WaitLine | undefined) ?? waits.get(keyOf(line))
-        if (!known || line.from?.some((key) => !known.from?.includes(key))) fresh.set(keyOf(line), line)
+        // Where its work went, or who ended it, can come later than the line itself.
+        const isMore = !known || line.from?.some((key) => !known.from?.includes(key)) || (line.by !== undefined && known.by === undefined)
+        if (isMore) fresh.set(keyOf(line), { ...line, ...(known?.by && !line.by ? { by: known.by } : {}), ...(known?.from && !line.from ? { from: known.from } : {}) })
         continue
       }
       if (line.kind !== 'turn') {
@@ -350,7 +352,7 @@ export class Store {
    * A file has the name of the day it was by the clock of then, and in another time zone its work is on other days now. So
    * all sums are worked out from all these files before the first one is replaced.
    */
-  async fold(first: string, today: string, used: readonly string[], ownerOf: (session: string, recorded: string | null) => string | null): Promise<void> {
+  async fold(first: string, today: string, used: readonly string[], ownerOf: OwnerOf, giversWith?: (lines: readonly DispatchLine[]) => GiversOf): Promise<void> {
     await this.finishFold()
     const days = await this.listed()
     if (new Set([...days, ...used].filter((day) => day >= first && day < today)).size < PROOF_DAYS) return
@@ -378,13 +380,16 @@ export class Store {
         for (const each of daysOf(line.start, Math.min(line.end, end))) for (const by of [-2, -1, 0, 1, 2]) byDay.set(moveDay(each, by), [...(byDay.get(moveDay(each, by)) ?? []), line])
       }
     }
+    await this.carry([...old.values()].flat(), days.filter((day) => day >= first))
+    // Work can have been handed out on another day than it was done.
+    const givers = giversWith?.([...byDay.values()].flat().filter((line) => line.kind === 'dispatch'))
     const files: Record<string, string> = {}
     for (const day of new Set([...old.keys(), ...byDay.keys()])) {
       if (day >= first || done.has(day)) continue
       const [from, to] = boundsOf(day)
       const bounds: Span = [done.get(moveDay(day, -1))?.[1] ?? from, done.get(moveDay(day, 1))?.[0] ?? to]
       const range = { from: bounds[0], to: bounds[1] }
-      const sums = bounds[0] < bounds[1] ? sumsOf(day, byDay.get(day) ?? [], ownerOf, bounds).map((sum): SumLine => ({ v: VERSION, kind: 'sum', ...sum, ...range })) : []
+      const sums = bounds[0] < bounds[1] ? sumsOf(day, byDay.get(day) ?? [], ownerOf, bounds, givers).map((sum): SumLine => ({ v: VERSION, kind: 'sum', ...sum, ...range })) : []
       const left = (old.get(day) ?? []).filter((line) => line.kind === 'private' || line.kind === 'sum')
       if (sums.length === 0 && !old.has(day)) continue
       // Without any work the day still says that it was summed up.
@@ -393,6 +398,27 @@ export class Store {
     }
     await this.replace(join(this.folder, FOLDING), JSON.stringify(files))
     await this.finishFold()
+  }
+  /**
+   * Who handed out the work of a later day stands in a file that is about to go, and by then nobody else may know it. So
+   * the last hand-out of each session goes on to the next file that has something of it, and from there to the one after.
+   */
+  private async carry(lines: readonly Line[], days: readonly string[]): Promise<void> {
+    const last = new Map<string, DispatchLine[]>()
+    for (const line of lines) {
+      if (line.kind !== 'dispatch' || line.session === null) continue
+      const known = last.get(line.session) ?? []
+      // Two at the same moment stay two: then it is nobody's.
+      if (!(known[0] && known[0].start > line.start)) last.set(line.session, [...known.filter(({ start }) => start === line.start), line])
+    }
+    for (const day of days) {
+      if (last.size === 0) return
+      // Only looked through: to take in all these files would cost more than all the rest.
+      const text = await readFile(this.pathOf(day), 'utf8')
+      const found = [...last].filter(([session]) => text.includes(JSON.stringify(session)))
+      if (found.length > 0) await this.add(day, found.flatMap(([, given]) => given))
+      for (const [session] of found) last.delete(session)
+    }
   }
   /** Puts the sums in place of the files. Whoever is interrupted goes on here: some days are sums already, and their detail is gone. */
   async finishFold(): Promise<void> {

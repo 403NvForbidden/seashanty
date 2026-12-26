@@ -38,6 +38,8 @@ const fake = {
   /** Another start of the worker counts its versions anew. */
   run: 'run-1',
   unreadable: false,
+  /** What a round by hand finds. */
+  refresh: () => ({ ok: true }),
   /** Why an upload that the fixture does not have is not there. */
   noUpload: 'changed',
   push(what: ChangedWhat[]) {
@@ -121,6 +123,7 @@ const answers: Record<string, (input: never) => unknown> = {
     fake.push(['snapshot'])
     return { ok: true }
   },
+  refresh: () => fake.refresh(),
   undo: ({ token }: { token: string }) => {
     undos.get(token)?.()
     return { ok: undos.delete(token) }

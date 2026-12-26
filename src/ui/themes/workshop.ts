@@ -241,14 +241,14 @@ const css=`
 ${S}[data-mode=light]{
   --bg:#f7f8fa;--panel:#ffffff;--ink:#191c21;--muted:#59606b;--hair:#d9dde3;--hover:#eceff3;
   --run:#1667c0;--stop:#d1242f;--wait:#8a5200;--done:#2c7a45;--watch:#59606b;--err:#b3261e;
-  --bot-4:#a64a7f;--bot-1:#465877;--bot-2:#7650b8;--bot-3:#10716b;--bot-main:#b1502a;--bot-5:#a8433c;--bot-6:#6a5596;--bot-7:#1d6e7a;--bot-none:#646c78;
+  --bot-none:#646c78;
   --dk-runs:#dbe9f8;--dk-stops:#fff0f0;--dk-run:#1667c0;--dk-stop:#d1242f;--dk-watchs:#e9ecf0;
   --dk-line:#2b2a33;--dk-w1:#f1c793;--dk-w2:#e2ad70;--dk-w3:#c4884a;--dk-w4:#a96f36;--dk-hole:#5a3a1e;--dk-paper:#fff6e3;--dk-pull:#d5dbe2;
   --dk-scr:#2b2a36;--dk-scr2:#c9ced6;--dk-scrt:#f4eee0;--dk-bar:#9aa3b0;--dk-tl:#2b2a33;--dk-dot:#ffffff;--dk-sky:#b4daf4;color-scheme:light}
 ${S}[data-mode=dark]{
   --bg:#16181c;--panel:#1b1e23;--ink:#eceef1;--muted:#a2a9b4;--hair:#353a42;--hover:#23262c;
   --run:#6cb3ff;--stop:#ff6b6b;--wait:#f3b94f;--done:#6fcb8a;--watch:#a2a9b4;--err:#ff8a80;
-  --bot-4:#e08bbb;--bot-1:#93a9cd;--bot-2:#b698ee;--bot-3:#4dbcb2;--bot-main:#ec8c62;--bot-5:#ee8d84;--bot-6:#b8a3e0;--bot-7:#5fbccb;--bot-none:#a2a9b4;
+  --bot-none:#a2a9b4;
   --dk-runs:#1c3247;--dk-stops:#3c1f23;--dk-run:#1667c0;--dk-stop:#d1242f;--dk-watchs:#282c33;
   --dk-line:#0b0c0f;--dk-w1:#d5a873;--dk-w2:#bd8b54;--dk-w3:#99693a;--dk-w4:#7d5329;--dk-hole:#2b1b0d;--dk-paper:#f3e8d2;--dk-pull:#b6bec9;
   --dk-scr:#0f1116;--dk-scr2:#3a414c;--dk-scrt:#efe8d8;--dk-bar:#7a8391;--dk-tl:#667080;--dk-dot:#1b1e23;--dk-sky:#a9cfe9;color-scheme:dark}

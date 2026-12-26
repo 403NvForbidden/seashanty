@@ -35,6 +35,8 @@ export interface Session {
   fresh: boolean
   /** Since its state began. */
   hours: number
+  /** When that was, in ms. */
+  since: number
 }
 
 export interface Project {
@@ -211,8 +213,9 @@ export function buildGraph(snapshot: Snapshot, view: View): Graph {
     else cells.set(key, [session])
   }
   const names = snapshot.bots.map((bot) => botLabels.get(bot.id)!)
-  const isResponsible = (bot: string | undefined, project: string) =>
-    projects.some((one) => one.name === project && one.responsible.includes(botIds.get(bot ?? '') ?? ''))
+  const duty = new Map<string, Set<string>>()
+  for (const { name, responsible } of projects) duty.set(name, new Set([...(duty.get(name) ?? []), ...responsible]))
+  const isResponsible = (bot: string | undefined, project: string) => duty.get(project)?.has(botIds.get(bot ?? '') ?? '') ?? false
   for (const project of projects) {
     project.bots = names.filter((name) => cells.has(`${name}|${project.name}`) || isResponsible(name, project.name))
     project.apart = project.private && !project.bots.length
@@ -316,7 +319,8 @@ function toSession(session: SessionView, project: string, botLabels: Map<string,
     ws: session.workspaceKey,
     kind: fresh && real !== 'stop' ? 'fresh' : real,
     fresh,
-    hours: Math.max(0, view.now - session.stateStartedAt) / 3_600_000
+    hours: Math.max(0, view.now - session.stateStartedAt) / 3_600_000,
+    since: session.stateStartedAt
   }
 }
 

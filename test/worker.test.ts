@@ -555,12 +555,12 @@ describe('storage and logs', () => {
       await new Promise<void>((resolve) => (late = resolve))
       return run(command)
     }
-    const held = t.backend as unknown as { rawWorktrees: string }
+    w.spaces.push({ n: 8, project: 8, sessions: [{ n: 8, name: 'too-late' }] })
     const read = t.backend.read()
     assert.equal(await read, false)
     late()
     await new Promise((resolve) => setTimeout(resolve, 5))
-    assert.equal(held.rawWorktrees, '')
+    assert.deepEqual(inside(t.backend).filter((text) => text.includes('too-late') || text.includes(sessionId(8)) || text.includes(`${LEAK}-prompt`)), [])
   })
   test('hold ids, numbers and choices only', async () => {
     const { w, t } = await ready()
@@ -694,17 +694,21 @@ describe('storage that cannot be read', () => {
     w.commands = []
     await dark(w, await start(w))
   })
-  test('damaged while the worker ran, then a setting changed: the adjustments are written again too', async () => {
+  test('damaged while the worker ran, then a setting changed: the adjustments and the starts are written again too', async () => {
     const { w, t } = await ready()
     await t.worker.request('adjust', { op: 'pin', key: projectId(1) })
+    w.spaces[0]!.sessions!.push({ n: 9, state: 'working', at: w.now })
+    await t.watch(11)
+    assert.equal((await t.snapshot()).starts.unseen, 1)
     w.damaged = 'cut-off'
     await t.worker.request('setSettings', { patch: { theme: 'sea' } })
     await t.worker.deactivate()
     const again = await start(w)
     await again.wait(1)
-    const { projects } = await again.snapshot()
+    const { projects, starts } = await again.snapshot()
     assert.equal(projects.find((project) => project.key === projectId(1))?.pinned, true)
     assert.equal(projects.find((project) => project.key === LOCKED.key)?.private, true)
+    assert.equal(starts.unseen, 1, 'the mark of the new session')
   })
   test('a first install draws at once, and stores its settings before anything else', async () => {
     const w = await fresh()

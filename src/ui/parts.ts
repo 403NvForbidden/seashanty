@@ -60,5 +60,10 @@ export const LOCK =
   '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>'
 export const GEAR =
   '<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 6H9.5M14.5 6H17.5M2.5 14H5.5M10.5 14H17.5"/><circle cx="12" cy="6" r="2.3"/><circle cx="8" cy="14" r="2.3"/></svg>'
+/** "Refresh now", beside the time of the data. It turns while Orca is read. */
+/** Two presses so close belong together: the second is not for what has moved to its place. */
+export const SAME_PRESS = 500
+export const renewButton = (isBusy: boolean): string =>
+  `<button class="ov-renew" data-renew data-key="renew" aria-label="${words.refresh}" title="${words.refresh}"${isBusy ? ' aria-busy="true"' : ''}><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7a5 5 0 1 1-1.6-3.7M12 1.6V4.4H9.2"/></svg></button>`
 export const DOTS =
   '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg>'

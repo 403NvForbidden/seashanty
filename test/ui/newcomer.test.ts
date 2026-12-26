@@ -136,12 +136,12 @@ describe('nothing yet', () => {
     }
   })
 
-  drawn('without any bot the timeline does not say what every bot did', async () => {
+  drawn('without any bot the timeline says nothing of bots without work', async () => {
     if (!kit) return
-    const { settings: _settings, snapshot: _snapshot, ...days } = timeline()
+    const { settings: _settings, snapshot: _snapshot, ...days } = timeline({ [TODAY]: dayOf(TODAY, { lines: [] }) })
     for (const language of LANGUAGES) {
       const text = await textOf({ fixture: 'new01', view: 'all', settings: { language, view: 'timeline' }, more: days }, '#stage')
-      assert.ok(!text.includes(wordsIn(language).time.idleNone), text)
+      assert.ok(![0, 1].some((n) => text.includes(wordsIn(language).time.restBots(n, true, n > 0))) && !text.includes('tl|idle'), text)
     }
   })
 })

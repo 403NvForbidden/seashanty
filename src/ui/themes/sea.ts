@@ -261,7 +261,7 @@ const css=`
 .th-sea[data-mode=light]{
   --bg:#f3f6f6; --panel:#fcfdfd; --ink:#14252d; --muted:#4f616a; --hair:#d0dadd; --hover:#e4ecee; --raise:#fcfdfd;
   --stop:#d1242f; --stop-ink:#ffffff; --run:#0f59b0; --wait:#8a5200; --done:#1f7a45; --watch:#475a64;
-  --bot-4:#a3467f; --bot-1:#6550bd; --bot-2:#ad4636; --bot-3:#0c6e76; --bot-main:#8a5534; --bot-5:#a83f5c; --bot-6:#7e4a9c; --bot-7:#5a6826; --bot-none:#64767f;
+  --bot-none:#64767f;
   --hull:#9cc0c4; --hull-lo:#759fa6; --hull-hi:#e2f1f2; --hull-ink:#1c3943; --steel:#c3ced2; --steel-lo:#94a5ab; --steel-hi:#f3f7f8; --plate-ink:#14252d;
   --glass:#1c4656; --glass-lo:#316374; --lamp:#6fbcff; --lamp-lo:#d6edff; --jelly:#c9dcdf; --jelly-leg:#1c3943;
   --k1:#b5533a; --k2:#28536b; --kb:#fcfdfd; --gl:#ffffff; --eyew:#fcfdfd; --new-fill:#1462bd; --avatar-rim:0;
@@ -269,7 +269,7 @@ const css=`
 .th-sea[data-mode=dark]{
   --bg:#101a21; --panel:#18252e; --ink:#e8eff1; --muted:#a0b1b9; --hair:#2b3a44; --hover:#1b2932; --raise:#18252e;
   --stop:#ff6b6b; --stop-ink:#2a0a0c; --run:#6db4ff; --wait:#f0b44c; --done:#69c78c; --watch:#b4c3ca;
-  --bot-4:#e08abd; --bot-1:#a797f5; --bot-2:#ee8f7e; --bot-3:#4dbac0; --bot-main:#d29a74; --bot-5:#ef94a5; --bot-6:#cf9bea; --bot-7:#b9c46a; --bot-none:#8fa1a9;
+  --bot-none:#8fa1a9;
   --hull:#7fa5ab; --hull-lo:#5a828a; --hull-hi:#cfe5e7; --hull-ink:#081116; --steel:#a3b2b8; --steel-lo:#70838b; --steel-hi:#dce6e9; --plate-ink:#14252d;
   --glass:#12303d; --glass-lo:#28505f; --lamp:#7cc4ff; --lamp-lo:#e0f2ff; --jelly:#8fb0b6; --jelly-leg:#8fb0b6;
   --k1:#e08a6c; --k2:#8fc0da; --kb:#101a21; --gl:rgba(255,255,255,.45); --eyew:#18252e; --new-fill:#1462bd; --avatar-rim:1;

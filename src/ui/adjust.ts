@@ -3,13 +3,13 @@
 import type { AdjustOp } from '../protocol.ts'
 import { all } from './dom.ts'
 import type { Bot, Graph, Project, Session } from './graph.ts'
-import { DOTS, esc, faceOf, LOCK } from './parts.ts'
+import { DOTS, esc, faceOf, LOCK, SAME_PRESS } from './parts.ts'
 import { words } from './words.ts'
 
 const TOAST_MS = 10_000
 
-/** A session in its project, a project, or a bot. */
-export type Target = { element: HTMLElement } & ({ session: Session | null; project: Project; bot?: undefined } | { bot: Bot; session: null; project?: undefined })
+/** A session in its project, a project, or a bot. `isMore`: opened by the "⋯" of the sidebar, with what else that has. */
+export type Target = { element: HTMLElement } & ({ session: Session | null; project: Project; bot?: undefined; isMore?: undefined } | { bot: Bot; session: null; project?: undefined; isMore?: true } | { bot?: undefined; session: null; project?: undefined; isMore: true })
 
 export interface Adjuster {
   closeMenu(back?: boolean): void
@@ -19,8 +19,10 @@ export interface Adjuster {
   owns(element: Element): boolean
   /** Runs one adjustment, says so, and offers to take it back. `focus`: the key to return to. */
   run(op: AdjustOp, key: string, name: string, bot?: { id: string; name: string }, focus?: string): Promise<void>
-  /** `session`: the one the words name. They go when it does. */
-  say(text: () => string, session?: string): void
+  /** `session`: the one the words name. They go when it does. `undo`: takes it back. */
+  say(text: () => string, session?: string, undo?: () => void): void
+  /** The menu behind the "⋯" of the sidebar: the full page, the settings, and the projects of this bot, by label. */
+  more(button: HTMLElement, bot: string): void
   /** Another language: writes again what is on screen of this. */
   translate(): void
 }
@@ -36,6 +38,9 @@ export interface AdjusterHost {
   /** The element with this `data-key`, after a drawing. */
   byKey(key: string | undefined): HTMLElement | null
   gear(): HTMLElement | null
+  /** What the menu of the sidebar opens. */
+  openPage(bot: string | null): void
+  openGear(button: HTMLElement): void
 }
 
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]>) =>
@@ -83,7 +88,7 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
 
   function show(target: Target, x: number, y: number): void {
     const graph = host.graph()!
-    const { session, project, bot: one } = target
+    const { session, project, bot: one, isMore } = target
     const item = (act: string, html: string, checked?: boolean, role = checked === undefined ? 'menuitem' : 'menuitemradio') =>
       `<button role="${role}"${checked === undefined ? '' : ` aria-checked="${checked}"`} data-act="${esc(act)}" tabindex="-1">${html}</button>`
     const bots = graph.RAW.bots.map((bot) =>
@@ -101,8 +106,9 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
         const lock = each.private ? `<span role="img" aria-label="${words.privateProject}">${LOCK}</span>` : ''
         return item(`${on ? 'offDuty' : 'duty'}:${each.key}`, `${lock}<span>${esc(each.full)}</span>`, on, 'menuitemcheckbox')
       })
-    menu.innerHTML = one ? `<h2>${esc(words.dutiesOf(one.full))}</h2>${duties(one).join('')}` : `${forSession}<h2>${esc(words.projectNamed(project.full))}</h2>${item(project.pinned ? 'unpin' : 'pin', project.pinned ? words.unpin : words.pin)}${item(project.peek ? 'show' : 'hide', project.peek ? words.unhide : words.hide)}`
-    menu.setAttribute('aria-label', one ? words.dutiesOf(one.full) : (session?.name ?? project.full))
+    const forMore = isMore ? `${item('page', words.fullPage)}${item('gear', words.settings)}` : ''
+    menu.innerHTML = one ? `${forMore && `${forMore}<hr>`}<h2>${esc(words.dutiesOf(one.full))}</h2>${duties(one).join('')}` : !project ? forMore : `${forSession}<h2>${esc(words.projectNamed(project.full))}</h2>${item(project.pinned ? 'unpin' : 'pin', project.pinned ? words.unpin : words.pin)}${item(project.peek ? 'show' : 'hide', project.peek ? words.unhide : words.hide)}`
+    menu.setAttribute('aria-label', isMore ? words.more : one ? words.dutiesOf(one.full) : (session?.name ?? project!.full))
     const focused = document.activeElement
     const back = focused instanceof HTMLElement && focused !== document.body ? focused : target.element
     open = { ...target, back, key: back.dataset.key }
@@ -110,7 +116,7 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
     menu.hidden = false
     menu.style.left = `${Math.max(8, Math.min(x, document.documentElement.clientWidth - menu.offsetWidth - 8))}px`
     menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`
-    ;(menu.querySelector<HTMLElement>('[aria-checked=true]') ?? menu.querySelector('button'))?.focus({ preventScroll: true })
+    ;((isMore ? null : menu.querySelector<HTMLElement>('[aria-checked=true]')) ?? menu.querySelector('button'))?.focus({ preventScroll: true })
   }
 
   function closeMenu(back = false): void {
@@ -145,11 +151,27 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
   const held = () => toast.matches(':hover') || toast.querySelector(':focus-visible') !== null
   /** Goes away after 10 s, but not while the owner is on it. */
   function wait(): void {
+    // An emptied line has its own time to go: the pointer and the focus leave it on every "Undo".
+    if (toast.hidden || toast.classList.contains('done')) return
     clearTimeout(toastTimer)
-    if (toast.hidden || held()) return
+    if (held()) return
     toastTimer = setTimeout(clearToast, TOAST_MS)
   }
+  /**
+   * Taken back: the line is empty at once, but keeps its place a moment, so that a second press hits nothing under it.
+   * So does the focus, for a second Enter. `focus`: where it goes then.
+   */
+  function emptyToast(focus?: string): void {
+    clearTimeout(toastTimer)
+    takeBack = named = said = null
+    toast.classList.add('done')
+    toastTimer = setTimeout(() => {
+      clearToast()
+      if (focus !== undefined) rescue(focus)
+    }, SAME_PRESS)
+  }
   function clearToast(): void {
+    toast.classList.remove('done')
     toast.hidden = true
     toast.innerHTML = ''
     takeBack = named = said = null
@@ -160,6 +182,7 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
     takeBack = undo ?? null
     named = null
     said = text
+    toast.classList.remove('done')
     writeToast()
     toast.hidden = false
     wait()
@@ -195,7 +218,7 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
   }
 
   async function putBack(token: string, focus?: string): Promise<void> {
-    clearToast()
+    emptyToast(focus)
     try {
       const { ok } = await host.undo(token)
       await host.refresh().catch(() => {})
@@ -211,6 +234,8 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
     const { session, project, bot: whose, key, element } = open
     const focus = key ?? element.dataset.key
     closeMenu(true)
+    if (name === 'page') return host.openPage(whose?.id ?? null)
+    if (name === 'gear') return host.openGear(host.byKey(focus) ?? element)
     const [op, id] = name.split(/:(.*)/s) as [AdjustOp, string | undefined]
     if (whose) {
       const chosen = host.graph()?.RAW.projects.find((one) => one.key === id)
@@ -218,6 +243,7 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
       if (id && (chosen || isGone)) void run(op, id, chosen?.full ?? words.goneDuty, { id: whose.id, name: whose.full }, focus)
       return
     }
+    if (!project) return
     if (op === 'assign' || op === 'auto') {
       if (!session) return
       const bot = host.graph()?.RAW.bots.find((one) => one.id === id)
@@ -285,8 +311,11 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
     hovered = target
     const at = target.element.getBoundingClientRect()
     const outside = target.session || at.width < 100 || at.height < 72
+    // In a row as wide as the sidebar it stands on the picture: at the end are the state and the time.
+    const { dots } = target.element.dataset
+    if (dots === 'none') return void (more.hidden = true)
     more.hidden = false
-    more.style.left = `${Math.min(document.documentElement.clientWidth - 26, outside ? at.right + 1 : at.right - 25)}px`
+    more.style.left = `${dots === 'left' ? at.left - 3 : Math.min(document.documentElement.clientWidth - 26, outside ? at.right + 1 : at.right - 25)}px`
     more.style.top = `${Math.max(2, target.session || (target.bot && at.height < 72) ? (at.top + at.bottom) / 2 - 12 : at.top + 1)}px`
   })
   // Somebody goes on with the keyboard: the pointer only lies where it was.
@@ -327,8 +356,16 @@ export function createAdjuster(host: AdjusterHost): Adjuster {
     owns: (element) => menu.contains(element) || toast.contains(element) || more.contains(element),
     run,
     translate,
-    say(text, session) {
-      say(text)
+    more(button, bot) {
+      const one = host.graph()?.RAW.bots.find(({ name }) => name === bot)
+      const at = button.getBoundingClientRect()
+      if (host.graph()) show({ element: button, session: null, isMore: true, ...(one ? { bot: one } : {}) } as Target, at.right, at.bottom + 4)
+    },
+    say(text, session, undo) {
+      say(text, undo && (() => {
+        emptyToast()
+        undo()
+      }))
       if (session !== undefined) named = { session }
     }
   }

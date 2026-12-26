@@ -1,14 +1,17 @@
 // The sidebar: one bot, the hours from top to bottom, and beside each burst of work a bracket with its words.
 import type { Span, TimelineBurst } from '../../protocol.ts'
-import { esc } from '../parts.ts'
+import { esc, LOCK } from '../parts.ts'
 import S from '../sides/base.ts'
 import { words } from '../words.ts'
-import { hm, NEAR, RANGES, ticks, waited, dayName } from './clock.ts'
+import { HOUR, hm, NEAR, RANGES, ticks, waited, dayName } from './clock.ts'
 import { locked } from './all.ts'
-import { axisOf, liveOf, notes, runner, wordy, type Paint } from './pieces.ts'
+import { headOf } from '../sides/column.ts'
+import { BESIDE, busy, straight, type Axis } from './axis.ts'
+import { liveOf, notes, runner, wordy, type Paint } from './pieces.ts'
 import { BURST_GAP, clip, lengthOf, merge, scopeOf } from './scope.ts'
-import { avatar, base, boxOf, CLOCK, colour, dashes, rope, sign, widthOf } from './sheet.ts'
-import { chatsOf, inView, strands, tell, waitingOf, type Work } from './shown.ts'
+import { base, boxOf, colour, dashes, rope, sign, widthOf } from './sheet.ts'
+import { queueOf } from './queue.ts'
+import { chatsOf, inView, strands, tell, type Work } from './shown.ts'
 
 /** Where the bot's line runs, its chats beside it, and the brackets. */
 const [TX, CX, BX, TEXT] = [70, 89, 98, 112]
@@ -16,6 +19,7 @@ const THICK = 10
 /** So many that need the owner have a line with their name. */
 const STOPS = 4
 const CUT = 34
+const HEAD = 68
 
 interface Block {
   burst: TimelineBurst
@@ -28,9 +32,22 @@ interface Block {
 }
 const highOf = ({ isChat, lines, hasJobs }: Block): number => 19 + (isChat ? 16 : 22 + lines * 16 + (hasJobs ? 16 : 0)) + 10
 
+/** The hours from top to bottom. Here long pauses are cut, wherever they are: there is little height. */
+function hoursOf({ shown }: Paint, all: readonly Work[], pauses: Paint['shown']['scope']['pauses'], y0: number, y1: number): Axis {
+  const { range, zoom, window, day, view } = shown
+  if (zoom || range !== 'busy') return straight(view, y0, y1)
+  const every = all.flatMap((work) => work.pieces)
+  if (!every.length) return straight([window.a, window.b], y0, y1)
+  const a = Math.min(...every.map((piece) => piece.a))
+  const b = window.isNow ? day.now : Math.min(day.to, Math.max(...every.map((piece) => piece.b)) + BESIDE)
+  // With next to nothing in it, an hour around it still says when it was.
+  if (b - a < HOUR) return straight([Math.max(day.from, a - HOUR / 2), Math.min(window.isNow ? day.now : day.to, b + HOUR / 2)], y0, y1)
+  return busy([a, b], pauses, y0, y1, CUT)
+}
+
 /** `project`: where the owner is, when that session belongs to no bot. */
 export function drawSide(paint: Paint, id: string | null, project: string | null): void {
-  const { sheet, ctx, shown, canChange } = paint
+  const { sheet, ctx, shown } = paint
   const { W } = sheet
   const { day, range, window } = shown
   const T = words.time
@@ -44,46 +61,69 @@ export function drawSide(paint: Paint, id: string | null, project: string | null
   const live = liveOf(paint, bot).filter((one) => id !== null || (project !== null && one.project === shown.projectLabel(project)))
   sheet.el('--c', colour(ctx, bot).slice(4))
 
-  // ---- The bot, its sum, what waits ----
-  sheet.add(`<div class="sdx tl-top">${S.top(ctx, id === null ? '' : bot)}</div>`, { right: 0, y: 0, w: 80, h: 40 })
+  // ---- Whose it is, which day and which hours, who needs the owner, what is for the owner: all of it before the hours ----
+  sheet.add(`<div class="sc tl-who-side">${headOf(ctx)}</div>`, { x: 0, y: 0, w: W, h: HEAD })
   if (shown.isSecret(bot)) {
-    sheet.add(locked(paint, id, bot), { x: 14, y: 44, w: W - 28 })
-    return sheet.end(100, '')
+    sheet.add(locked(paint, id, bot), { x: 14, y: HEAD + 8, w: W - 28 })
+    return sheet.end(HEAD + 60, '')
   }
-  const face = avatar(ctx, bot, 68)
-  sheet.add(id === null || shown.isGone(bot) ? `<span class="pic">${face}</span>` : `<button class="pic" data-full="${esc(bot)}" data-key="tl-face" aria-label="${esc(bot)}${words.comma}${words.fullPage}">${face}</button>`, { x: W / 2 - 34, y: 12 })
-  if (ctx.isUnread(id)) sheet.add(canChange ? `<button class="tl-dot" data-tl="chat:${esc(id)}" data-key="tl-dot" aria-label="${T.unreadDot}" title="${T.unreadDot}"></button>` : '<i class="tl-dot"></i>', { x: W / 2 + 12, y: 10 })
   const isToday = window.isNow || day.now < day.to
   const when = NEAR[range] ? T.ranges[range] : isToday ? T.today : dayName(day.from)
   const step = (by: number, name: string, d: string, isOff: boolean) =>
     `<button class="tl-step" data-tl="day:${by}" data-key="tl-day${by}" aria-label="${name}" title="${name}" aria-disabled="${isOff}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
   const sum = scope.work
+  let top = HEAD + 10
   sheet.add(
     `<p class="tl-when">${step(-1, T.dayBefore, 'M9 3L4.5 7L9 11', day.first === null || day.day <= day.first)}<span>${shown.zoom ? T.fromTo(hm(shown.view[0]), hm(shown.view[1])) : day.detail === 'sums' ? when : range === 'work' ? T.sideWork(when) : T.sideIn(when)} <b>${day.detail === 'sums' ? '' : sum ? T.len(sum) : T.none}</b></span>${step(1, T.dayAfter, 'M5 3L9.5 7L5 11', isToday)}</p>`,
-    { x: 0, y: 84, w: W }
+    { x: 0, y: top, w: W }
   )
-  const waiting = waitingOf(shown, [shown.view[0], Math.min(day.now, shown.view[1])], id)
-  const count = id === null ? 0 : isToday ? waiting.last : waiting.most
-  // Of today only what still waits: the longest of them stands first.
-  if (count) sheet.add(`<p class="tl-waits" title="${esc(waiting.items[0]!.title)}">${CLOCK(14)}<span>${T.sideWaits(count, waited(waiting.items[0]!.long))}</span></p>`, { x: 0, y: 112, w: W })
-  const top = 112 + (count ? 20 : 0)
-
-  // ---- What stands under the hours ----
-  const chats = chatsOf(shown, seen(mine), id)
-  const about = notes(shown)
-  const lines = [...about.matchAll(/>([^<]+)</g)].reduce((all, [, say]) => all + Math.ceil(widthOf(say!, 12, 400) / (W - 28)) * 18, 0)
-  const rest = chats.rest.sessions.length ? `<p class="tl-rest">${chats.rest.count === null ? T.byCount(T.restSay, null, T.len(chats.rest.work)) : T.sideRest(chats.rest.count)}</p>` : ''
-  const tabs = day.detail === 'sums' ? '' : `<div class="tabs" role="group" aria-label="${T.range}">${RANGES.map((one) => `<button data-tl="range:${one}" data-key="tl-${one}" aria-pressed="${!shown.zoom && range === one}" aria-label="${T.ranges[one]}">${T.rangesShort[one]}</button>`).join('')}</div>`
+  top += 28
+  if (day.detail !== 'sums') {
+    sheet.add(`<div class="tabs tl-ranges" role="group" aria-label="${T.range}">${RANGES.map((one) => `<button data-tl="range:${one}" data-key="tl-${one}" aria-pressed="${!shown.zoom && range === one}" aria-label="${T.ranges[one]}">${T.rangesShort[one]}</button>`).join('')}</div>`, { x: 14, y: top, w: W - 28, h: 32 })
+    top += 40
+  }
   // Those that need the owner by name, the others as signs at the end of the line.
   const stops = live.filter((one) => one.kind === 'stop')
   const calm = live.filter((one) => one.kind !== 'stop')
   const isMany = stops.length > STOPS
   const listed = stops.slice(0, isMany ? STOPS - 1 : STOPS)
   const more = (left: number, cls: string) => `<button class="${cls}" data-full="${id === null ? '' : esc(bot)}" data-key="${cls}" aria-label="${T.sideMore(left)}" title="${T.sideMore(left)}">+${left}</button>`
-  const names = stops.length ? `<div class="sdx tl-stops">${listed.map((one) => S.dot(ctx, one, '', one.project)).join('')}${isMany ? more(stops.length - listed.length, 'tl-plus') : ''}</div>` : ''
-  const under = `${names}${rest}${tabs}${about && `<div class="tl-key">${about}</div>`}`
+  for (const one of listed) {
+    sheet.add(`<button class="tl-stop" ${S.attrs(ctx, one)}>${sign(ctx, one, 17)}<b>${esc(one.name)}</b><small>${esc(one.project)}</small></button>`, { x: 14, y: top, w: W - 28, h: 28 })
+    top += 28
+  }
+  if (isMany) {
+    sheet.add(more(stops.length - listed.length, 'tl-plus'), { x: 14, y: top })
+    top += 26
+  }
+  const waiting = queueOf(shown, id)
+  const { open, count: all, rest: held } = waiting
+  const count = id === null ? 0 : all
+  // The longest of them by its title; the rest is a number.
+  if (count && open.length) {
+    sheet.add(`<button class="tl-first" data-tl="chat:${esc(id)}" data-key="tl-first" title="${esc(open.map(({ title, long }) => `${title}${words.comma}${waited(long)}`).join('\n'))}"><i class="dia"></i><b>${esc(open[0]!.title)}</b><strong>${waited(open[0]!.long)}</strong></button>`, { x: 14, y: top, w: W - 28, h: 28 })
+    top += 28
+    if (open.length > 1) {
+      sheet.add(`<span class="m" style="color:var(--wait)">${words.glance.moreItems(open.length - 1)}</span>`, { x: 37, y: top })
+      top += 20
+    }
+  }
+  const G = words.glance
+  for (const [say, hint] of count ? [[held.private && `${LOCK}${G.onlyPrivate(held.private, open.length > 0)}`, G.onlyPrivateHint], [held.unknown && G.cannotShow(held.unknown, open.length + held.private > 0), G.cannotShowHint]] as const : []) {
+    if (!say) continue
+    sheet.add(`<span class="tl-held" title="${hint}">${say}</span>`, { x: 14, y: top })
+    top += 22
+  }
+  top += 4
+
+  // ---- What stands under the hours ----
+  const chats = chatsOf(shown, seen(mine), id)
+  const about = notes(shown)
+  const lines = [...about.matchAll(/>([^<]+)</g)].reduce((all, [, say]) => all + Math.ceil(widthOf(say!, 12, 400) / (W - 28)) * 18, 0)
+  const rest = chats.rest.sessions.length ? `<p class="tl-rest">${chats.rest.count === null ? T.byCount(T.restSay, null, T.len(chats.rest.work)) : T.sideRest(chats.rest.count)}</p>` : ''
+  const under = `${rest}${about && `<div class="tl-key">${about}</div>`}`
   const ends = calm.length ? 52 : 8
-  const bottom = Math.max(top + 230, ctx.tall - ends - (names ? Math.min(stops.length, STOPS) * 34 + 8 : 0) - (rest ? 24 : 0) - (tabs ? 58 : 0) - (lines ? lines + 12 : 0) - 14)
+  const bottom = Math.max(top + 230, ctx.tall - ends - (rest ? 24 : 0) - (lines ? lines + 12 : 0) - 14)
 
   if (day.detail === 'sums') {
     const sums = day.sums.filter((one) => one.bot === id && (one.project === null || shown.projectLabel(one.project) !== null)).sort((a, b) => b.work - a.work)
@@ -98,8 +138,8 @@ export function drawSide(paint: Paint, id: string | null, project: string | null
 
   // ---- The hours ----
   const [y0, y1] = [top + 34, bottom]
-  const axis = axisOf(paint, mine, scope.pauses, y0, y1, CUT, true)
-  sheet.lines.push(`<path d="M${W / 2} ${top}C${W / 2} ${top + 20} ${TX} ${top + 4} ${TX} ${y0}" stroke="var(--c)" stroke-linecap="round" stroke-width="${sum ? 5 : 1.5}"/>`)
+  const axis = hoursOf(paint, mine, scope.pauses, y0, y1)
+  sheet.lines.push(`<path d="M${TX} ${top + 14}V${y0}" stroke="var(--c)" stroke-linecap="round" stroke-width="${sum ? 4 : 1.5}"/>`)
   sheet.lines.push(base(axis, y0, Math.min(y1, axis.X(Math.min(day.now, axis.b))), TX, shown.unknown, true))
   sheet.lines.push(rope(strands(seen(work)), axis, TX, THICK, 3, true))
   const beside = (list: readonly Work[], cls: string) => {

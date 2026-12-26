@@ -2,10 +2,12 @@
 // `Ctx` and returns or places HTML; it never talks to the worker and never keeps an id: names in
 // `data-bot`, `data-proj`, `data-sid`, `data-old`, `data-set` say what a press means.
 import type { Layout, Side, Theme } from '../protocol.ts'
-import { esc, GEAR, LOCK, LOOSE, THIN, botVar, faceOf, kindOf } from './parts.ts'
+import { esc, GEAR, LOCK, LOOSE, renewButton, THIN, botVar, faceOf, kindOf } from './parts.ts'
+import { hm } from './time/clock.ts'
 import { slotsOf, tally, type Edge, type Graph, type Here, type Project, type Session, type Slot, type Surface, type Tally } from './graph.ts'
 import type { Snapshot } from '../types.ts'
 import { words, type Count } from './words.ts'
+import type { Today } from './today.ts'
 import type { Travel } from './travel.ts'
 
 /** A bot or a project, by its label. */
@@ -60,6 +62,8 @@ export interface Ctx {
   P: { v: Surface; bot: string; focus: 'bot' | 'session' }
   here: Here | null
   theme: ThemeParts
+  /** Only for the sidebar at a glance. */
+  today: Today
   motion: boolean
   /** Another view than the last one drawn: things may come in. */
   enter: boolean
@@ -109,7 +113,7 @@ export const isFew = ({ RAW, D }: { RAW: Graph['RAW']; D: Graph['D'] }): boolean
 export const foldKey = (key: string): string => key.split('|').map((part) => (part === LOOSE ? '' : part)).join('|')
 
 /** Everything here that ends in HTML is escaped, except `tip` and `why`, which are plain text. */
-export function helpers(graph: Graph, snapshot: Snapshot, view: { old: string | null; open: ReadonlySet<string>; canChange: boolean }, root: HTMLElement) {
+export function helpers(graph: Graph, snapshot: Snapshot, view: { old: string | null; open: ReadonlySet<string>; canChange: boolean; isRenewing: boolean }, root: HTMLElement) {
   const { RAW, D } = graph
   const STEP = words.steps.map(([from, text], i): [number, number, string] => [from, WIDTHS[i]!, text])
   const old = view.old !== null
@@ -140,6 +144,16 @@ export function helpers(graph: Graph, snapshot: Snapshot, view: { old: string | 
   const workspaceOf = (session: Session) => workspaces.get(session.ws) ?? ''
   return {
     esc,
+    /** The snapshot is old: nothing says what goes on now. */
+    old,
+    /** The time of the data, or how old it is, and the button that reads it anew. */
+    /** The round arrow, for a drawing that has no line with the time. */
+    canRenew: view.canChange,
+    isRenewing: view.isRenewing,
+    readAt: (): string => {
+      const at = snapshot.readAt === null ? '' : hm(snapshot.readAt)
+      return `${view.old === null ? `<span class="ov-at">${at}</span>` : `<b class="clip" title="${esc(view.old)}">${esc(view.old)}</b>`}${view.canChange ? renewButton(view.isRenewing) : ''}`
+    },
     gear: GEAR,
     lock: LOCK,
     STEP,
@@ -163,11 +177,11 @@ export function helpers(graph: Graph, snapshot: Snapshot, view: { old: string | 
     totalOf,
     slots: (name: string, bot: string | null): Slot[] => slotsOf(graph, name, bot),
     isOpen: (key: string): boolean => view.open.has(foldKey(key)),
-    /** Name, state and whose it is: for hints and screen readers, where a drawing writes no state. */
-    tip: (session: Session): string =>
+    /** Name, state (or `state`, when more is known of it) and whose it is: for hints and screen readers, where a drawing writes no state. */
+    tip: (session: Session, state = ''): string =>
       [
         session.name,
-        view.old ?? words.state[kindOf(session)],
+        view.old ?? (state || words.state[kindOf(session)]),
         session.bot ? words.ownedBy(botOf(session.bot), words.source[session.source ?? 'orca']) : words.source.none,
         // Where a press cannot go there, the hint says where it is.
         ...(view.canChange ? [] : [words.inWorkspace(workspaceOf(session))])

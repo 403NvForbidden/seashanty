@@ -15,8 +15,9 @@ export function drawSums(paint: Paint, bot?: string | null): void {
   const BW = isNarrow ? 48 : 84
   const x0 = isNarrow ? 36 : 340
   const x1 = W - (isNarrow ? 0 : 130)
-  sheet.add(`<p class="m" style="margin:0">${words.time.sumsHint}</p>`, { x: 0, y: 0, w: W })
-  let y = isNarrow ? 48 : 40
+  sheet.add(`<p class="m" style="margin:0">${words.time.sumsHint}</p>`, { x: 0, y: 12, w: W })
+  sheet.el('--queue', '0px')
+  let y = isNarrow ? 60 : 52
   const projects = [...new Set(sums.map(({ project }) => project))].sort((p, q) => Number(p === null) - Number(q === null) || total(q) - total(p))
   function total(project: string | null): number {
     return sums.reduce((all, one) => all + (one.project === project ? one.work : 0), 0)

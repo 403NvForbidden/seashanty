@@ -14,15 +14,20 @@ import { botName, buildGraph, loopingCount, type Graph, type Surface, type View 
 import { inOrca } from './host.ts'
 import { Lights } from './lights.ts'
 import { connect, OLD_MS, type News } from './link.ts'
-import { CREW, esc, GEAR, LOCK, setBots } from './parts.ts'
+import { CREW, esc, GEAR, LOCK, renewButton, setBots } from './parts.ts'
 import { timeCss } from './time/css.ts'
 import { secretBots } from './time/shown.ts'
+import { hm } from './time/clock.ts'
 import { createTimes } from './time/times.ts'
+import { FOLD } from './sides/column.ts'
+import { createToday } from './today.ts'
+import { ONLY_WORK_MOVES, onlyWork } from './motion.ts'
 import { shellCss } from './shell-css.ts'
 import { travel } from './travel.ts'
 import { setAtLeast, setLanguage, spokenIn, words, type Count } from './words.ts'
 
-const COLOURS = 7
+/** Beside the one of the main bot: see shell-css.ts. */
+const COLOURS = 8
 /** Crossing one of these widths draws again; anything else only moves the lines. */
 const WIDTHS = [520, 640, 760, 900, 1100, 1280]
 
@@ -51,8 +56,8 @@ export interface App {
 
 const SHELL = `<div class="page">
 <header class="top"><div class="ov-t"><h1 id="title"></h1><div class="sub" id="sub"></div><nav class="tl-crumbs" id="crumbs" hidden></nav><div class="tl-news" id="news" hidden></div><button class="link ov-right" id="ov-right" data-key="right" hidden></button></div>
-<div class="ov-c"><div class="tl-bar" id="bar" hidden></div><div class="tabs" role="group"><button data-go="one" data-key="tab-one"></button><button data-go="all" data-key="tab-all"></button></div><div class="tabs" id="looks" role="group"><button data-set="view:map" data-key="look-map"></button><button data-set="view:timeline" data-key="look-timeline"></button></div><button class="ov-gear" data-set="open" data-key="gear">${GEAR}</button></div></header>
-<div class="frame" id="frame"><main class="stage" id="stage"></main><button class="ov-gear" id="gear-side" data-set="open" data-key="gear-side" hidden>${GEAR}</button></div>
+<div class="ov-c"><div class="tl-bar" id="bar" hidden></div><div class="tabs" role="group"><button data-go="one" data-key="tab-one"></button><button data-go="all" data-key="tab-all"></button></div><div class="tabs" id="looks" role="group"><button data-set="view:map" data-key="look-map"></button><button data-set="view:timeline" data-key="look-timeline"></button></div><button class="ov-gear" data-set="open" data-key="gear">${GEAR}</button><div class="ov-end"><div class="tl-who" id="who" hidden></div><div class="ov-read" id="read"></div></div></div></header>
+<div class="frame" id="frame"><main class="stage" id="stage"></main><span id="renew-side" hidden></span><button class="ov-gear" id="gear-side" data-set="open" data-key="gear-side" hidden>${GEAR}</button></div>
 <footer class="foot"><div class="key" id="key"></div></footer>
 </div><div id="live" role="status" class="ov-sr"></div>`
 
@@ -67,6 +72,7 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
   addStyle(timeCss)
   for (const side of sides) addStyle(side.css)
   const themeStyle = addStyle('')
+  if (ONLY_WORK_MOVES) addStyle(onlyWork)
   // From the first frame on: the settings come later, and nothing of the full page belongs in the sidebar.
   document.body.dataset.view = kind === 'panel' ? 'side' : 'one'
   document.body.insertAdjacentHTML('beforeend', SHELL)
@@ -102,6 +108,7 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
   /** The sessions the last spoken words are about. */
   let spokenOf: readonly string[] = []
   let width = 0
+  let height = 0
   let onScreen = true
   /** A drawing between a press and its release would lose the press. */
   let pressed = false
@@ -112,6 +119,10 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
   /** "Start over" was pressed once. */
   let resetting = false
   let snapshotHeard = () => {}
+  /** "Refresh now" was pressed, and what came of it is not here yet. */
+  let isRenewing = false
+  /** What it was called for last. `undefined`: never, and the first call comes also without a picture. */
+  let heardOf: Snapshot | null | undefined
 
   const link = connect(plugin, kind, (news) => void hear(news), {
     now: () => Date.now(),
@@ -125,7 +136,17 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     undo: (token) => plugin.request('undo', { token }),
     refresh: () => link.refresh(),
     byKey,
-    gear: () => gear.button()
+    gear: () => gear.button(),
+    openPage: (id) => void openIt({ kind: 'page', bot: id }),
+    // After the press that chose it, which would close it again.
+    openGear: (button) => void setTimeout(() => gear.toggle(button))
+  })
+  const privates = () =>
+    link.unreadable || !link.settings ? '' : JSON.stringify([link.settings.privateProjects, link.snapshot?.projects.filter((project) => project.private).map(({ key, responsible }) => [key, responsible]), link.snapshot && [...secretBots(link.snapshot)]])
+  const today = createToday({
+    day: (day) => plugin.request('timeline', { day }),
+    draw: () => drawIfChanged(),
+    now: () => ({ isSeen: isGlance() && !document.hidden && sideBot() !== undefined && link.settings?.times === 'on', snapshot: link.snapshot, version: link.version, privates: privates() })
   })
   const timeline = createTimes({
     day: (day) => plugin.request('timeline', { day }),
@@ -138,7 +159,8 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
       if (isSeen) element?.scrollIntoView({ block: 'nearest' })
     },
     open: (kind, key) => (canChange ? void openIt({ kind, key }) : sayWhere(key)),
-    say: (text) => adjuster.say(text),
+    fold: () => closeCrews('.tl-fold,.more'),
+    say: (text, undo) => adjuster.say(text, undefined, undo),
     speak,
     canChange,
     now: () => ({
@@ -147,11 +169,13 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
       bot: kind === 'panel' ? (sideBot() ?? null) : link.snapshot ? chooseBot(link.snapshot) : null,
       project: focus?.kind === 'project' ? focus.project : null,
       old: link.snapshot ? oldSay(link.snapshot) : null,
-      privates: link.unreadable || !link.settings ? '' : JSON.stringify([link.settings.privateProjects, link.snapshot?.projects.filter((project) => project.private).map(({ key, responsible }) => [key, responsible]), link.snapshot && [...secretBots(link.snapshot)]])
+      privates: privates()
     })
   })
   /** Of a private project the sidebar has only a lock, in every drawing. */
   const isTimeline = () => (kind === 'page' ? link.settings?.view === 'timeline' : link.settings?.side === 'timeline' && focus?.kind !== 'private')
+  /** The first way to draw the sidebar has titles and times. */
+  const isGlance = () => kind === 'panel' && link.settings !== null && drawingOf(link.settings) === sides[0] && focus?.kind !== 'private'
   const gear = createGear(themes, canChange, () =>
     link.settings && { settings: link.settings, motion: motionChoice(link.settings), dark: isDark(link.settings), snapshot: link.snapshot }
   )
@@ -266,7 +290,11 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     }
     if (started.length) announceStarts(started)
     timeline.follow()
+    today.follow()
     drawIfChanged()
+    // The hello every 10 s is heard as well, and mostly brings the picture there is.
+    if (link.snapshot === heardOf) return
+    heardOf = link.snapshot
     snapshotHeard()
   }
 
@@ -312,12 +340,15 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
       project.private ? [] : [...project.active, ...project.done, ...project.unknown].map((session) => words.ago((now - session.stateStartedAt) / 3_600_000))
     )
     const { version: _version, readAt: _readAt, ...content } = snapshot
-    return JSON.stringify([content, settings, ago, oldness(snapshot), [...lights.lit(now)], isTimeline() && timeline.key()])
+    return JSON.stringify([content, settings, ago, oldness(snapshot), [...lights.lit(now)], isTimeline() && timeline.key(), isGlance() && today.key()])
   }
 
   function drawIfChanged(): void {
-    if (dataKey() === drawnData) return writeFoot()
-    draw()
+    if (dataKey() !== drawnData) return draw()
+    // Only the time of the data is another one.
+    const at = link.snapshot?.readAt
+    for (const one of all('#stage .ov-at')) if (at) one.textContent = hm(at)
+    writeFoot()
   }
 
   function draw(): void {
@@ -345,25 +376,30 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
       writeHead()
       writeFoot()
     } else drawGraph(snapshot, settings)
-    byId('gear-side').hidden = surface !== 'side' || root.querySelector('button[data-set]') !== null
+    byId('gear-side').hidden = surface !== 'side' || root.querySelector('button[data-set],button[data-more]') !== null
+    // It stands in every state: also where nothing could be read, or no bot is chosen.
+    const renewing = byId('renew-side')
+    renewing.hidden = byId('gear-side').hidden || !canChange
+    renewing.innerHTML = renewing.hidden ? '' : renewButton(isRenewing)
     width = root.clientWidth
+    height = root.clientHeight
     gear.mark()
     gear.refresh()
     dropNames()
     if (key && !inside) byKey(key)?.focus({ preventScroll: true })
   }
 
-  /** The lists of a project's other bots are for this visit only. `false`: none was open. */
+  /** The lists of a project's other bots, and those of the sidebar, are for this visit only. `false`: none was open. */
   function foldCrews(): boolean {
-    const crews = [...open].filter((key) => key.startsWith(`${CREW}|`))
+    const crews = [...open].filter((key) => [CREW, FOLD, 'tl'].includes(key.split('|')[0]!))
     for (const key of crews) open.delete(key)
     held = null
     return crews.length > 0
   }
   /** By Escape: back to the line that opened it. */
-  function closeCrews(): boolean {
-    if (surface !== 'one' || isTimeline()) return false
-    const line = document.activeElement?.closest('.ov-crew')?.querySelector<HTMLElement>('[data-old]')?.dataset.key
+  function closeCrews(folds = isGlance() ? '.sc-fold' : ''): boolean {
+    if (!folds && (surface !== 'one' || isTimeline())) return false
+    const line = folds ? document.querySelector<HTMLElement>(`:is(${folds})[aria-expanded=true]`)?.dataset.key : document.activeElement?.closest('.ov-crew')?.querySelector<HTMLElement>('[data-old]')?.dataset.key
     if (!foldCrews()) return false
     draw()
     byKey(line)?.focus({ preventScroll: true })
@@ -428,6 +464,7 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
       P: { v: surface, bot: graph.bot, focus: graph.here ? 'session' : 'bot' },
       here: graph.here,
       theme,
+      today: today.look(snapshot, graph, old !== null, settings.times === 'on'),
       motion,
       enter,
       pin: picked,
@@ -438,8 +475,10 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
         timers.push(timer)
         return timer
       },
-      h: helpers(graph, snapshot, { old, open, canChange }, root)
+      h: helpers(graph, snapshot, { old, open, canChange, isRenewing }, root)
     }
+    // Before the drawing, which has the height that the head leaves.
+    if (surface !== 'side') writeRead()
     if (!isTimeline()) writeHead()
     const scroller = document.scrollingElement!
     const at = [scroller.scrollTop, frame.scrollTop, root.scrollLeft, sideways()?.scrollLeft ?? 0] as const
@@ -614,6 +653,31 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     return `<div class="ov-pick"><p>${words.pickOne}</p>${bots.join('')}${toPage()}</div>`
   }
 
+  /** At the right end of the top line: when the data was read, and the button that reads it anew. */
+  function writeRead(): void {
+    const at = link.snapshot?.readAt
+    const place = byId('read')
+    const html = `${at ? `<span class="ov-when" title="${esc(words.readAt(new Date(at)))}"><span class="long">${words.dataFrom(hm(at))}</span><span class="brief">${hm(at)}</span></span>` : ''}${canChange ? renewButton(isRenewing) : ''}`
+    if (place.dataset.html === html) return
+    const had = place.contains(document.activeElement)
+    place.innerHTML = place.dataset.html = html
+    if (had) byKey('renew')?.focus({ preventScroll: true })
+  }
+
+  /** One round at a time: the worker sees to that as well, for all pages together. */
+  async function renew(): Promise<void> {
+    if (isRenewing || !canChange) return
+    const mark = () => {
+      for (const one of all('.ov-renew')) isRenewing ? one.setAttribute('aria-busy', 'true') : one.removeAttribute('aria-busy')
+    }
+    isRenewing = true
+    mark()
+    await link.renew()
+    isRenewing = false
+    mark()
+    drawIfChanged()
+  }
+
   function writeHead(): void {
     const title = byId('title')
     const sub = byId('sub')
@@ -623,10 +687,11 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     // The sidebar has no header.
     if (surface === 'side') return
     const isTime = isTimeline() && graph !== null
-    for (const id of ['crumbs', 'news', 'bar']) byId(id).hidden = !isTime
-    if (isTime) return timeline.head({ title, sub, crumbs: byId('crumbs'), news: byId('news'), bar: byId('bar') })
+    for (const id of ['crumbs', 'news', 'bar', 'who']) byId(id).hidden = !isTime
+    if (isTime) return timeline.head({ title, sub, crumbs: byId('crumbs'), news: byId('news'), bar: byId('bar'), who: byId('who') })
     // It names sessions and bots: nothing of that stays in the page while it is not shown.
-    for (const id of ['crumbs', 'news', 'bar', 'sub']) {
+    title.classList.remove('quiet')
+    for (const id of ['crumbs', 'news', 'bar', 'sub', 'who', 'title']) {
       byId(id).innerHTML = ''
       delete byId(id).dataset.html
     }
@@ -674,9 +739,9 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
 
   function writeFoot(): void {
     if (surface === 'side') return
+    writeRead()
     const { snapshot } = link
     const notes = [`<span>${words.thisMac}</span>`]
-    if (snapshot?.readAt) notes.unshift(`<span>${words.readAt(new Date(snapshot.readAt))}</span>`)
     if (snapshot?.atLeast) notes.push(`<span>${words.partial}</span>`)
     if (snapshot?.starts.discovered) notes.push(`<span>${words.discovered(snapshot.starts.discovered)}</span>`)
     if (snapshot?.botsStale) notes.push(`<span>${words.botsOld}</span>`)
@@ -797,9 +862,12 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     if (!(event.target instanceof Element)) return
     const button = event.target.closest<HTMLElement>('button')
     if (gear.isOpen() && !gear.element.contains(event.target) && button?.dataset.set === undefined && button?.dataset.privateAgain === undefined) gear.close()
+    if (isTimeline() && !event.target.closest('.tl-pop,.tl-pick,.tl-new')) timeline.close()
     if (!button || adjuster.owns(button)) return
-    const { set, show, main, private: privateKey, sid, old, solo, clear, go: tab, full, choose, openBot, privateAgain, reset, times, bot: name, proj, key } = button.dataset
+    const { set, show, main, renew: again, more, look, private: privateKey, sid, old, solo, clear, go: tab, full, choose, openBot, privateAgain, reset, times, bot: name, proj, key } = button.dataset
     if (set === 'open') return gear.toggle(button)
+    if (again !== undefined) return void renew()
+    if (more !== undefined) return gear.isOpen() ? gear.close(true) : adjuster.more(button, more)
     if (isTimeline() && timeline.press(button)) return
     if (privateAgain !== undefined) return gear.toggle(button, true)
     if (key === 'right') {
@@ -839,7 +907,11 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
       timeline.reset()
       return go({ surface: tab })
     }
-    if (full !== undefined) return void openIt({ kind: 'page', bot: full && graph ? graph.botId(full) : null })
+    if (full !== undefined) {
+      // The page opens on what it showed last: here on the hours.
+      if (look === 'timeline' && link.settings?.view !== 'timeline') change({ view: 'timeline' })
+      return void openIt({ kind: 'page', bot: full && graph ? graph.botId(full) : null })
+    }
     if (!graph) return
     if (solo !== undefined) return go({ surface: 'one', bot: graph.botId(solo) })
     if (openBot !== undefined) {
@@ -871,6 +943,7 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
       return
     }
     if (!(event.target instanceof HTMLElement)) return
+    if (event.key.toLowerCase() === 'r' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat && !event.target.matches('input,textarea,select,[contenteditable]')) return void renew()
     if (event.key === 'Tab' && gear.element.contains(event.target)) {
       const stops = all('button,summary', gear.element).filter((one) => one.getClientRects().length > 0)
       if (event.target === (event.shiftKey ? stops[0] : stops.at(-1))) {
@@ -919,7 +992,10 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
     if (document.hidden) present = false
     else faces.retry()
     link.setVisible(!document.hidden)
-    if (!document.hidden) timeline.follow()
+    if (!document.hidden) {
+      timeline.follow()
+      today.follow()
+    }
   }
   document.addEventListener('visibilitychange', see)
   new IntersectionObserver((entries) => {
@@ -934,10 +1010,12 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
   let lastBand = band()
   let resizing = 0
   new ResizeObserver(() => {
-    if (root.clientWidth === width) return
+    // The sidebar at a glance has as many lines as its height leaves room for.
+    if (root.clientWidth === width && (!isGlance() || root.clientHeight === height)) return
     cancelAnimationFrame(resizing)
     resizing = requestAnimationFrame(() => {
       width = root.clientWidth
+      height = root.clientHeight
       if (ctx) ctx.enter = false
       if (band() !== lastBand) {
         lastBand = band()
@@ -959,6 +1037,7 @@ export function startApp({ kind, themes, layouts = [], sides = [] }: Parts, host
       if (moved) {
         timeline.reset()
         timeline.follow()
+        today.follow()
         draw()
       }
     },

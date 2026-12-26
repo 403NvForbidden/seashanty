@@ -402,6 +402,29 @@ describe('what is stored cannot be read', () => {
     await lose(page)
     assert.ok(await page.run(() => document.getElementById('ov-toast')!.hidden))
   })
+  for (const how of ['the pointer', 'the keys'] as const) {
+    pressing(`taken back on the map with ${how}: the line goes away, and the focus is on the project again`, { view: 'all' }, async (page) => {
+      const project = '#stage [data-key="p-compass"]'
+      const focused = () => page.run(() => (document.activeElement as HTMLElement).dataset.key ?? document.activeElement!.tagName)
+      await page.run((query) => document.querySelector<HTMLElement>(query)!.focus(), project)
+      if (how === 'the keys') await page.press('F10', { shift: true })
+      else await page.click(project, { right: true })
+      await page.click('#ov-menu [data-act="pin"]')
+      await page.until(() => document.querySelector('#ov-toast button') !== null)
+      if (how === 'the keys') {
+        await page.run(() => document.querySelector<HTMLElement>('#ov-toast button')!.focus())
+        await page.press('Enter')
+        // A second Enter right after it opens nothing and changes nothing.
+        await page.press('Enter')
+      } else {
+        await page.click('#ov-toast button')
+        await page.hover('[data-key="gear"]')
+      }
+      await new Promise((resolve) => setTimeout(resolve, 700))
+      assert.deepEqual([await page.run(() => document.getElementById('ov-toast')!.hidden), await focused()], [true, 'p-compass'])
+      assert.deepEqual([(await asked(page, 'undo')).length, await has(page, '#ov-menu:not([hidden])'), (await asked(page, 'open')).length], [1, false, 0])
+    })
+  }
   pressing('only the adjustments: the picture stays, the foot offers it', {}, async (page) => {
     await page.run(() => {
       fake.fixture!.snapshot.adjustmentsMissing = true

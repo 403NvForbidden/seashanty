@@ -41,6 +41,14 @@ export class Sheet {
   back: string[] = []
   lines: string[] = []
   readonly asks = new Map<HTMLElement, Ask>()
+  /** One of each line of hours that always shows. When none of them is on screen, those marked `near` show too. */
+  readonly hours: HTMLElement[] = []
+  private readonly onScreen = new Set<Element>()
+  private watched = new Set<Element>()
+  private readonly watcher = new IntersectionObserver((news) => {
+    for (const { target, isIntersecting } of news) isIntersecting ? this.onScreen.add(target) : this.onScreen.delete(target)
+    this.root.classList.toggle('no-hours', this.watched.size > 0 && this.onScreen.size === 0)
+  })
   /** Where a wavy line stops for a word: left, top, right, bottom. */
   clear: [number, number, number, number][] = []
   W = 0
@@ -65,6 +73,7 @@ export class Sheet {
     this.lift = 0
     this.axis = null
     this.asks.clear()
+    this.hours.length = 0
   }
   /** Words over the lines, on a narrow page: the wavy lines go around them. */
   free(x: number, y: number, width: number, height: number): void {
@@ -107,6 +116,9 @@ export class Sheet {
     this.sheet.style.height = `${Math.ceil(height + this.lift)}px`
     this.svg.innerHTML = `<g transform="translate(0 ${this.lift})">${this.back.join('')}${this.lines.join('')}</g>`
     if (under !== this.drawn) this.under.innerHTML = this.drawn = under
+    for (const element of this.watched) if (!this.hours.includes(element as HTMLElement)) this.watcher.unobserve(element), this.onScreen.delete(element)
+    for (const element of this.hours) if (!this.watched.has(element)) this.watcher.observe(element)
+    this.watched = new Set(this.hours)
   }
 
   /** Nothing of the day before stays, also not in memory. */
@@ -141,8 +153,12 @@ export function avatar(ctx: Ctx, bot: string, size: number): string {
 }
 /** `isLit`: with a light for each workspace where something goes on. */
 export function boxOf(ctx: Ctx, name: string, w: number, isLit: boolean): string {
-  const project: Partial<Project> = ctx.h.project(name) ?? { name, workspaces: 1, private: false }
-  const slots: Slot[] = isLit && ctx.h.project(name) ? ctx.h.slots(name, null) : []
+  const found: Partial<Project> = ctx.h.project(name) ?? { name, workspaces: 1, private: false }
+  let slots: Slot[] = isLit && ctx.h.project(name) ? ctx.h.slots(name, null) : []
+  const isSmall = w < 60
+  // Small, it has three places at most, those that need somebody first: a number in it could not be read.
+  if (isSmall) slots = [...slots].sort((x, y) => ['stop', 'run', ''].indexOf(x) - ['stop', 'run', ''].indexOf(y)).slice(0, 3)
+  const project = isSmall ? { ...found, workspaces: Math.min(3, found.workspaces ?? 1) } : found
   return once(ctx, `box ${name} ${w} ${project.workspaces} ${project.private} ${slots.join()}`, () => ctx.theme.box(project, { w, live: 0, slots }))
 }
 export const secretBox = (ctx: Ctx, name: string, w: number): string => once(ctx, `lock ${name} ${w}`, () => ctx.theme.box({ name, workspaces: 0, private: true }, { w }))
@@ -170,6 +186,18 @@ export function widthOf(text: string, size = 13, weight = 600): number {
 // ---- Lines ----
 
 const round = (value: number): string => String(Math.round(value * 10) / 10)
+/** From one place to another: also the shortest is 3 px wide, and what is less than 2 px apart is one. */
+export function blocks(spans: readonly Span[], axis: Axis): Span[] {
+  const joined: Span[] = []
+  for (const [a, b] of spans) {
+    if (b <= axis.a || a >= axis.b) continue
+    const [x, z] = [axis.X(a), axis.X(b)]
+    const last = joined.at(-1)
+    if (last && x - last[1] < 2) last[1] = Math.max(last[1], z)
+    else joined.push([x, z])
+  }
+  return joined.map(([x, z]) => (z - x < 3 ? [Math.min(x, axis.x1 - 3), Math.min(x, axis.x1 - 3) + 3] : [x, z]))
+}
 /** Round ends lie inside the true length; the shortest piece is a dot. Closer than 1.5 px they join, for the eye only. */
 export function dashes(pieces: readonly { a: number; b: number }[], axis: Axis, thick: number, draw: (from: string, to: string) => string): string {
   const [from, to] = [axis.x0 - 0.5, axis.x1 + 0.5]

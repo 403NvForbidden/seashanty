@@ -8,6 +8,8 @@ export interface Part {
   b: number
   /** Drawn `w` px wide however long it is. */
   pause: TimelinePause | null
+  /** Drawn narrower than it is: the days before this one, or hours at its beginning in which nobody worked. */
+  squeezed?: 'before' | 'night'
   x: number
   w: number
 }
@@ -40,6 +42,9 @@ function lay(raw: readonly Omit<Part, 'x' | 'w'>[], x0: number, x1: number, cut:
     x += w
     return { ...part, x: x - w, w }
   })
+  return axisOn(parts, px, x0, x1)
+}
+function axisOn(parts: Part[], px: number, x0: number, x1: number): Axis {
   const X = (time: number) => {
     const part = parts.find(({ b }) => time <= b) ?? parts.at(-1)!
     return part.x + (Math.max(0, Math.min(part.b - part.a, time - part.a)) / (part.b - part.a || 1)) * part.w
@@ -49,6 +54,41 @@ function lay(raw: readonly Omit<Part, 'x' | 'w'>[], x0: number, x1: number, cut:
     return part.a + (Math.max(0, Math.min(part.w, at - part.x)) / (part.w || 1)) * (part.b - part.a)
   }
   return { X, T, parts, cuts: parts.filter((part): part is Axis['cuts'][number] => part.pause !== null), px, x0, x1, a: parts[0]!.a, b: parts.at(-1)!.b }
+}
+
+/** Of the width: the days before, and the night. */
+const BEFORE = 0.29
+const NIGHT = 0.07
+/** So long nobody worked, or it is no night. */
+const NIGHT_LEAST = 2 * HOUR
+/** Later than this hour nobody has begun to sleep. */
+const NIGHT_UNTIL = 6 * HOUR
+
+/**
+ * One day, `[from, to]`, on one clock for all that stands on it. The days since `first` are a narrow part before it, and
+ * hours without work at its beginning another one. Everything else has the same scale.
+ */
+export function dayScale([from, to]: Span, first: number | null, pauses: readonly TimelinePause[] | null, x0: number, x1: number): Axis {
+  const width = x1 - x0
+  const night = [...(pauses ?? [])].filter(({ a, b }) => a < from + NIGHT_UNTIL && b - a >= NIGHT_LEAST).sort((x, y) => y.b - y.a - (x.b - x.a))[0]
+  // The next work begins on a full hour's line, not right at the edge.
+  const wakes = night && Math.floor((night.b - from) / HOUR) * HOUR + from
+  const isNight = night !== undefined && wakes! - night.a >= NIGHT_LEAST && to - wakes! >= HOUR / 2
+  const raw: { a: number; b: number; squeezed?: Part['squeezed']; w: number }[] = []
+  if (first !== null && first < from) raw.push({ a: first, b: from, squeezed: 'before', w: Math.round(width * BEFORE) })
+  if (isNight) {
+    if (night.a > from) raw.push({ a: from, b: night.a, w: 0 })
+    raw.push({ a: night.a, b: wakes!, squeezed: 'night', w: Math.max(44, Math.round(width * NIGHT)) }, { a: wakes!, b: to, w: 0 })
+  } else raw.push({ a: from, b: to, w: 0 })
+  const open = raw.filter((part) => !part.squeezed).reduce((sum, { a, b }) => sum + b - a, 0)
+  const px = (width - raw.reduce((sum, { w }) => sum + w, 0)) / (open || 1)
+  let x = x0
+  const parts = raw.map((part): Part => {
+    const w = part.squeezed ? part.w : (part.b - part.a) * px
+    x += w
+    return { ...part, pause: null, x: x - w, w }
+  })
+  return axisOn(parts, px, x0, x1)
 }
 
 /** From `a` to `b` without a cut. */
@@ -93,7 +133,7 @@ export function zoomed(axis: Axis, x: number, by: number, limits: Span): Span {
 }
 /** Moves it by that many pixels. */
 export const moved = (axis: Axis, by: number, limits: Span): Span => {
-  const [a, span] = [axis.cuts.length ? axis.T(axis.x0) : axis.a, (axis.x1 - axis.x0) / axis.px]
+  const [a, span] = [axis.cuts.length || axis.parts.some((part) => part.squeezed) ? Math.max(limits[0], axis.T(axis.x0)) : axis.a, (axis.x1 - axis.x0) / axis.px]
   return within([a + by / axis.px, a + by / axis.px + Math.min(span, limits[1] - limits[0])], limits)
 }
 function within([a, b]: Span, [from, to]: Span): Span {

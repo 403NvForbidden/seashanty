@@ -4,7 +4,7 @@
   "pluginApi": 1,
   "id": "seashanty",
   "name": "Sea Shanty",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Mac only. One calls, the crew pulls together. A map for agent workflow orchestration in Orca: which bot works in which project, which Claude Code and Codex sessions it has there, and which ones need you. With a timeline of who worked when. Full page, sidebar panel and status bar; no network use.",
   "author": {
     "name": "403NvForbidden"
@@ -24,8 +24,8 @@
     },
     {
       "path": "images/timeline.png",
-      "alt": "A day from nine to now. A line for each bot in each project, thick where it worked. On top what waited for you, at the right the sessions and their hours.",
-      "caption": "The timeline: who worked when, and what waited for you"
+      "alt": "A day of all bots. On top what is for you and how long it has waited, two items since days ago. Below on the same clock who worked when, and how it stands now.",
+      "caption": "The timeline: what waits for you, how long, and who worked when"
     },
     {
       "path": "images/all-bots.png",
@@ -34,8 +34,8 @@
     },
     {
       "path": "images/sidebar.png",
-      "alt": "A session on the left, and in the sidebar the path from its bot to the project to this session. Other sessions are dots; one that needs you has its name in red.",
-      "caption": "The sidebar shows where this session belongs"
+      "alt": "A session on the left. In the sidebar its bot: one session that needs you, one item for you, who works since when, what was finished last, and today's hours.",
+      "caption": "The sidebar: what is for you, and what goes on now"
     },
     {
       "path": "images/menu-and-private.png",
